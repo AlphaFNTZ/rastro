@@ -71,9 +71,17 @@ data class ResumoAquisicao(
  * aquisição na thread "rastro-registro-1hz". Um único monitor ([lock]) protege escritores
  * e contadores — é uma segunda região crítica, curta, sem E/S de rede.
  */
-class GravadorAquisicao(private val context: Context) {
+class GravadorAquisicao(
+    private val context: Context,
+    /** AV2 (capacidade 9): cofre do registro GNSS; null grava em claro. Se lançar, o GNSS não é gravado (nunca em claro por falha). */
+    private val cofre: () -> com.example.rastro.av2.Cofre? = { null },
+    /** AV2 (capacidade 6): instrumentação da tarefa de registro de 1 Hz. */
+    private val medidorRegistro: com.example.rastro.av2.MedidorTarefa? = null
+) {
     private val lock = Any()
     private var gnss: BufferedWriter? = null
+    private var cofreGnss: com.example.rastro.av2.Cofre? = null
+    private var nomeGnss = ""
     private var aquisicao: BufferedWriter? = null
     private var periodica: ScheduledExecutorService? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -100,10 +108,18 @@ class GravadorAquisicao(private val context: Context) {
             if (gnss != null) return
             val carimbo = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date())
             val dir = diretorio()
-            val arqGnss = File(dir, "gnss_$carimbo.csv")
+            nomeGnss = "gnss_$carimbo.csv"
+            cofreGnss = try { cofre() } catch (e: com.example.rastro.av2.CofreException) {
+                resumo = ResumoAquisicao(erro = "cifra indisponível; o GNSS não será gravado (${e.message})")
+                return
+            }
+            val arqGnss = File(dir, if (cofreGnss != null) nomeGnss + com.example.rastro.av2.RegistroCifrado.EXTENSAO else nomeGnss)
             val arqAq = File(dir, "aquisicao_$carimbo.csv")
             try {
-                gnss = arqGnss.bufferedWriter().also { it.write(RegistroFixCsv.CABECALHO); it.newLine(); it.flush() }
+                gnss = arqGnss.bufferedWriter().also {
+                    if (cofreGnss != null) { it.write(com.example.rastro.av2.RegistroCifrado.MARCA); it.newLine() }
+                    it.write(linhaGnss(RegistroFixCsv.CABECALHO)); it.newLine(); it.flush()
+                }
                 aquisicao = arqAq.bufferedWriter().also { it.write(RegistroAquisicaoCsv.CABECALHO); it.newLine(); it.flush() }
             } catch (e: IOException) {
                 fecharEscritores()
@@ -118,7 +134,15 @@ class GravadorAquisicao(private val context: Context) {
             resumo = ResumoAquisicao(gravando = true, inicioMonotonicoMs = SystemClock.elapsedRealtime(),
                 arquivoGnss = arqGnss.name, arquivoAquisicao = arqAq.name, diretorio = dir.absolutePath)
             periodica = Executors.newSingleThreadScheduledExecutor { Thread(it, "rastro-registro-1hz") }.also {
-                it.scheduleAtFixedRate({ escreverLinhaAquisicao() }, PRIMEIRO_REGISTRO_MS, 1_000, TimeUnit.MILLISECONDS)
+                val inicioNs = SystemClock.elapsedRealtimeNanos() + PRIMEIRO_REGISTRO_MS * 1_000_000L
+                var k = 0L
+                it.scheduleAtFixedRate({
+                    val t0 = SystemClock.elapsedRealtimeNanos()
+                    escreverLinhaAquisicao()
+                    // Liberação nominal da k-ésima ativação: o tempo de resposta inclui o atraso para começar.
+                    medidorRegistro?.registrar(t0, SystemClock.elapsedRealtimeNanos(), inicioNs + k * 1_000_000_000L)
+                    k++
+                }, PRIMEIRO_REGISTRO_MS, 1_000, TimeUnit.MILLISECONDS)
             }
         }
     }
@@ -130,11 +154,13 @@ class GravadorAquisicao(private val context: Context) {
             if (location.provider == "gps") fixosGps++
             try {
                 val registro = paraRegistro(location)
-                w.write(RegistroFixCsv.linha(registro)); w.newLine(); w.flush()
+                w.write(linhaGnss(RegistroFixCsv.linha(registro))); w.newLine(); w.flush()
             } catch (e: com.example.rastro.InvalidSensorReadException) {
                 // Fixo fisicamente inválido: contado, não gravado (o CSV só aceita leituras válidas).
             } catch (e: IOException) {
                 resumo = resumo.copy(erro = "falha ao gravar GNSS (${e.message})")
+            } catch (e: com.example.rastro.av2.CofreException) {
+                resumo = resumo.copy(erro = "falha ao cifrar GNSS (${e.message})")
             }
             resumo = resumo.copy(fixos = fixos, fixosGps = fixosGps)
         }
@@ -213,6 +239,10 @@ class GravadorAquisicao(private val context: Context) {
             resumo = resumo.copy(gravando = false)
         }
     }
+
+    /** Linha como vai para o disco: cifrada com o nome do arquivo como contexto (AAD), ou em claro sem cofre. */
+    private fun linhaGnss(linha: String): String =
+        cofreGnss?.let { com.example.rastro.av2.RegistroCifrado.cifrarLinha(it, linha, nomeGnss) } ?: linha
 
     private fun zerarJanelaImu() {
         imuJanela = 0; imuPrimeiroNs = 0L; imuUltimoNs = 0L; imuSomaDtNs = 0L; imuMaxDtNs = 0L; imuIntervalos = 0

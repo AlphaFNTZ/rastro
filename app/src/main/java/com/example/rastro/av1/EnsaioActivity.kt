@@ -125,12 +125,14 @@ class EnsaioActivity : TelaRastroActivity() {
 
     private fun pastaRegistros(): File = File(getExternalFilesDir(null) ?: filesDir, "registros")
 
-    private fun registros(): List<File> =
-        pastaRegistros().listFiles { f -> f.name.startsWith("gnss_") && f.name.endsWith(".csv") }
-            ?.sortedByDescending { it.name }.orEmpty()
+    /** Registros GNSS, cifrados (AV2) ou em claro, do mais novo para o mais antigo. */
+    private fun registros(): List<File> = com.example.rastro.av2.ArquivosAv2.listar(this, "gnss_")
+
+    private fun nome(f: File) = com.example.rastro.av2.ArquivosAv2.nomeClaro(f) + if (f.name.endsWith(".cif")) " (cifrado)" else ""
+    private fun ler(f: File): String = com.example.rastro.av2.ArquivosAv2.lerTexto(f)
 
     private fun atualizarArquivo() {
-        textoArquivo.text = arquivo?.let { "Registro: ${it.name} (${it.length() / 1024} KiB)" }
+        textoArquivo.text = arquivo?.let { "Registro: ${nome(it)} (${it.length() / 1024} KiB)" }
             ?: "Nenhum registro em ${pastaRegistros().absolutePath}. Ative o Rastro para gravar."
     }
 
@@ -138,7 +140,7 @@ class EnsaioActivity : TelaRastroActivity() {
         val lista = registros()
         if (lista.isEmpty()) { atualizarArquivo(); return }
         AlertDialog.Builder(this).setTitle("Registros GNSS")
-            .setItems(lista.map { "${it.name} (${it.length() / 1024} KiB)" }.toTypedArray()) { _, i ->
+            .setItems(lista.map { "${nome(it)} (${it.length() / 1024} KiB)" }.toTypedArray()) { _, i ->
                 arquivo = lista[i]
                 atualizarArquivo()
             }
@@ -161,12 +163,12 @@ class EnsaioActivity : TelaRastroActivity() {
         textoEventos.text = ""
         executor.execute {
             try {
-                val rep = ReprodutorRegistro(RegistroFixCsv.ler(f.readText(), tolerarUltimaLinha = true), semente = semente, saltoM = salto)
+                val rep = ReprodutorRegistro(RegistroFixCsv.ler(ler(f), tolerarUltimaLinha = true), semente = semente, saltoM = salto)
                 if (rep.tamanho < rep.tamanhoJanela) {
                     evento("Registro com ${rep.tamanho} fixos GPS reconciliáveis; são necessários ${rep.tamanhoJanela}.")
                     return@execute
                 }
-                evento("Registro ${f.name}: ${rep.tamanho} fixos GPS · semente $semente · " +
+                evento("Registro ${nome(f)}: ${rep.tamanho} fixos GPS · semente $semente · " +
                     (rep.saltoEm?.let { "salto de ${SaidaEvidencias.f(salto, 0)} m injetado no fixo $it" } ?: "sem falha injetada"))
                 val jaDetectados = HashSet<Int>()
                 for (i in 0 until rep.tamanho) {
@@ -221,7 +223,7 @@ class EnsaioActivity : TelaRastroActivity() {
         val salto = salto().takeIf { it > 0 } ?: 30.0
         executor.execute {
             try {
-                val janelas = Janelas.disjuntas(RegistroFixCsv.ler(f.readText(), tolerarUltimaLinha = true), 10)
+                val janelas = Janelas.disjuntas(RegistroFixCsv.ler(ler(f), tolerarUltimaLinha = true), 10)
                 if (janelas.isEmpty()) { evento("Sem janelas de 10 fixos GPS contínuos neste registro"); return@execute }
                 val linhas = DemonstracaoDetector.calcular(janelas.take(10), DetectorErroGrosseiro(), InjetorFalhas(semente), salto)
                 evento("Salto de ${SaidaEvidencias.f(salto, 0)} m no fixo central de ${linhas.size} janela(s), semente $semente:")
