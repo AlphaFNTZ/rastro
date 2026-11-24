@@ -393,3 +393,192 @@ conjunto, com a concordância dos três integrantes.
 - **Alternativas consideradas:** publicar o original (expõe o local); não publicar a sessão (os
   resultados de 4.4 e 4.5 deixariam de ser reproduzíveis).
 - **Decidido por:** os três integrantes
+
+## Registro de implementação AV2 (S6–S10) — 19/11/2026
+
+As entradas D-33 a D-44 foram redigidas e implementadas com assistente de IA (Claude) a partir do
+plano `plano_av2` do grupo e da arguição da Apresentação I. **Cada uma precisa ser lida e confirmada
+pelos três integrantes antes do merge**; o campo "Decidido por" fica como proposta até lá.
+
+### D-33 — Papel da IMU na AV2
+- **Data:** 19/11/2026
+- **Decisão:** a IMU passa a ser usada inteira. O acelerômetro (50 Hz) dá o estado de movimento
+  (variância do módulo da aceleração em 1 s, limiar 0,15 m²/s⁴), que entra no aprendizado e no
+  agente. O giroscópio (50 Hz) e o vetor de rotação (fusão do Android de acelerômetro, giroscópio e
+  magnetômetro, 10 Hz) dão o rumo do aparelho, que o GNSS não dá: ele alimenta a seta até o SOS e a
+  restrição de rumo (D-44). A detecção de queda continua fora (D-21).
+- **Motivo:** pergunta do professor na Apresentação I ("só o acelerômetro, e não a IMU?") e a
+  sugestão de usar a IMU para o rumo. O GNSS só informa a direção do deslocamento, e só em movimento.
+- **Alternativas consideradas:** continuar só com o acelerômetro (não responde à arguição);
+  integrar a aceleração para posição (deriva em segundos com sensor de celular).
+- **Decidido por:** proposta; confirmar pelos três integrantes
+
+### D-34 — Capacidade 7: aprender quando e onde o nó encontra outros nós
+- **Data:** 19/11/2026
+- **Decisão:** uma observação por minuto (`observacoes_*.csv`): posição num plano anônimo, estado
+  de movimento, vizinhos conectados, bateria e temperatura. Lugares por agrupamento incremental
+  (líder, raio 75 m, no máximo 16, recicla o menos visitado). Probabilidade de contato por
+  (lugar ou "em trânsito", faixa de 4 h, dia útil ou fim de semana), atualizada por
+  p ← p + η(x − p) com η = max(1/n; 0,05). Tabela de tamanho fixo (434 valores). Previsão com recuo
+  para a faixa e depois para o global quando a célula tem menos de 5 observações.
+  Só observações com o rádio em busca contínua ensinam ausência de contato.
+  **Separação treino/retido:** dias 1 a 5 da coleta são treino, os dias seguintes são retidos. A data
+  de corte vai em `docs/evidencias/dados/av2/corte.txt`, que é comitado no fim do 5º dia, ANTES de
+  rodar a avaliação; o histórico do Git prova a ordem.
+- **Motivo:** o domínio é a malha, e o recurso escasso é a bateria gasta procurando vizinhos; saber
+  onde e quando há vizinhos permite procurar menos quando é improvável encontrar (D-35).
+- **Alternativas consideradas:** prever o próprio lugar (plano B, se houver poucos encontros);
+  k-means sobre o histórico inteiro (viola a memória constante); cadeia de Markov de lugares
+  (precisa de mais dias de dados do que temos).
+- **Consequências:** a posição gravada é anonimizada: origem sorteada a até ~5 km do primeiro fixo e
+  rotação ao acaso, guardadas cifradas no aparelho. As distâncias (e portanto os lugares) se mantêm.
+- **Decidido por:** proposta; confirmar pelos três integrantes
+
+### D-35 — Capacidade 8: o agente, o motor determinístico e o modelo substituível
+- **Data:** 19/11/2026
+- **Decisão:** o agente é o laço `Agente.ciclo` (a cada 30 s): percebe (movimento, bateria,
+  temperatura, previsão de contato, vizinhos, idade do fixo), pede uma chamada de ferramenta ao
+  motor, valida e aplica. Catálogo: `definir_perfil_radio` (ECONOMICO, NORMAL, INTENSO),
+  `manter_configuracao` e `declarar_evidencia_insuficiente`. O `RuleEngine` tem quatro saídas
+  (os três perfis e a abstenção). O motor com modelo (`MotorLocalLiteRt`, LiteRT-LM no processador,
+  arquivo `.litertlm` fora do Git) fica atrás da interface `Motor`. Orçamento de 8 s; tempo
+  estourado, exceção, saída inválida ou inferência anterior ainda rodando recuam para as regras.
+  Abstenção por LIMIAR (menos de 10 observações na previsão e sensores sem leitura recente), que
+  adota o perfil NORMAL. O painel AV2 desliga o modelo em execução.
+- **Motivo:** contrato do roteiro (seções 2.1, 6.7 e Anexo A, capacidade 8); o perfil do rádio é a
+  única decisão do nó que tem custo físico mensurável (energia) e benefício mensurável (encontros).
+- **Alternativas consideradas:** modelo decidindo direto, sem catálogo (sem validação possível);
+  corrotinas com `withTimeoutOrNull`, como a D-02 previa para a camada 3.
+- **Muda a D-02 (camada 3):** o laço do agente roda a cada 30 s na thread agendada "rastro-av2"
+  (a mesma do controle térmico, da observação e do relógio) e a inferência roda num executor de uma
+  thread só ("rastro-inferencia"), com `Future.get(8 s)`, em vez de corrotinas. Motivos: o projeto não tem a biblioteca kotlinx-coroutines, e acrescentá-la só
+  para isto não traz ganho, porque o cancelamento de corrotina também não interrompe a chamada
+  nativa (roteiro, 6.4); e com uma thread só para a inferência, uma chamada ainda em andamento fica
+  visível ("modelo ocupado") e o agente não empilha inferências. Custo: cerca de 40 linhas no
+  `Agente` e na tabela de tarefas, que ganha a linha do agente.
+- **Consequências:** o cancelamento NÃO interrompe a inferência nativa: o laço segue pelas regras e
+  a chamada termina sozinha ("modelo ocupado" nos ciclos seguintes). A abstenção por limiar não tem
+  garantia de cobertura (o paper propõe predição conforme; não implementamos).
+- **Decidido por:** proposta; confirmar pelos três integrantes
+
+### D-36 — Capacidade 9: cifra em repouso, relógio entre nós e SOS fundido
+- **Data:** 19/11/2026
+- **Decisão:** os registros com posição ou com quem pediu socorro (`gnss_*`, `observacoes_*`,
+  `fusao_*`) são gravados cifrados linha a linha com AES-256-GCM, chave no AndroidKeyStore (não exportável), IV novo a cada linha sorteado
+  pelo próprio Keystore, e o nome do arquivo como dado autenticado (uma linha copiada para outro
+  arquivo não decifra). Registros com posição que chegarem em claro (por exemplo, por adb) são
+  cifrados no lugar ao iniciar. O aprendizado e o plano anônimo também ficam cifrados. A exportação
+  em claro é um botão deliberado no painel, para levar os dados à análise. A diferença de relógio
+  entre vizinhos diretos é medida a cada 30 s por troca de quatro carimbos (como no NTP), fora do
+  roteamento. SOS da mesma origem com emissões (corrigidas pelo relógio) a até 2 min viram um
+  alerta, com a posição fundida por média ponderada por 1/σ². Modelo de ameaça em `docs/AMEACAS.md`.
+- **Muda o critério do roteiro (Anexo A, capacidade 9: nós "cooperando sobre ponto de acesso"):** os
+  nós cooperam pela própria malha Nearby, sem ponto de acesso. No domínio não há infraestrutura; um
+  celular servindo de ponto de acesso seria um ponto único de falha e exigiria que todos ficassem no
+  alcance dele. O que o critério mede (deriva de relógio medida e evento fundido) não muda.
+- **Motivo:** contrato da capacidade 9 e D-03; na malha, o mesmo SOS chega por vários vizinhos e um
+  socorrista não pode ver três alertas para uma pessoa.
+- **Alternativas consideradas:** cifrar o arquivo inteiro de uma vez (não serve para registro que
+  cresce por anexação); biblioteca de banco cifrado (o roteiro pede a nossa implementação de
+  AES-GCM, seção 6.5); consenso bizantino (fora do escopo, Anexo G.5).
+- **Decidido por:** proposta; confirmar pelos três integrantes
+
+### D-37 — Capacidade 10: as quatro métricas, o ensaio cego e o speedup
+- **Data:** 19/11/2026
+- **Decisão:** ensaio cego = reproduzir as observações retidas pelo agente, com o aprendizado
+  congelado no treino, para cada motor. Métricas: (1) contatos aproveitados (fração do tempo de
+  contato em que o nó estaria conectado, com descoberta proporcional à fração de busca);
+  (2) energia relativa do rádio (fração média de busca); (3) taxa de abstenção; (4) latência p95 da
+  decisão. Speedup: reconciliar e testar erro grosseiro em todas as janelas do registro GNSS com
+  mais janelas (uma caminhada a 1 s), repartidas entre 1, 2, 4 e 8 threads (até o limite de núcleos
+  do painel), 5 repetições, primeira execução descartada (JIT); fração
+  paralelizável por mínimos quadrados em 1/S.
+- **Critério fixado antes da coleta (19/11/2026):** o modelo agrega valor se, nos mesmos dados
+  retidos, a eficiência (contatos aproveitados ÷ energia relativa do rádio) for ao menos 5% maior que
+  a das regras e os contatos aproveitados não caírem mais de 5 pontos percentuais. Latência p95 e
+  saída inválida são o custo do modelo: entram na resposta, não no critério
+  (`Validacao.modeloAgrega`).
+- **Motivo:** o roteiro pede as mesmas quatro métricas nos dois motores e o speedup com dispersão.
+- **Consequências:** o speedup é da nossa carga de reconciliação, não da inferência: a API do
+  LiteRT-LM (`Backend.CPU()`) não expõe o número de threads. Declarado como limitação.
+- **Decidido por:** proposta; confirmar as quatro métricas com o professor
+
+### D-38 — LiteRT-LM 0.19.1 e o Kotlin embutido no AGP
+- **Data:** 19/11/2026
+- **Decisão:** `com.google.ai.edge.litertlm:litertlm-android:0.19.1` e a opção
+  `-Xskip-metadata-version-check` no compilador.
+- **Motivo:** o LiteRT-LM 0.19.1 traz a kotlin-stdlib 2.4.0; o Kotlin embutido no AGP 9.3.3 é o
+  2.2.0 e só lê metadados até a 2.3. Sem a opção, o build falha com 5 mil erros de "versão
+  incompatível".
+- **Alternativas consideradas:** versão antiga do LiteRT-LM (API diferente, sem garantia);
+  trocar a versão do Kotlin do projeto (mexe no build inteiro a três semanas da entrega).
+- **Decidido por:** proposta; confirmar pelos três integrantes
+
+### D-39 — Capacidade 6: tarefas medidas e consumidor em taxa fixa
+- **Data:** 19/11/2026
+- **Decisão:** `Perfilador` mede, em cada tarefa periódica, o tempo de execução (média, desvio,
+  p95, p99 e máximo por reservatório de 512 amostras), o intervalo entre ativações (jitter) e o
+  tempo de resposta desde a liberação nominal: acelerômetro (20 ms), giroscópio (20 ms), consumidor
+  IMU (1 s), registro (1 s), fixo GNSS (1 s), presença (5 s), controle térmico (10 s), agente (30 s),
+  relógio da frota (30 s) e aprendizado (60 s). O consumidor IMU passa a `scheduleAtFixedRate`
+  (resolve a pendência da D-22). O painel mede 60 s sem carga e 60 s com carga concorrente e grava
+  `tarefas_*.csv`; o `EvidenciasAv2Test` calcula Rᵢ = Cᵢ + Bᵢ + Σ⌈Rᵢ/Tⱼ⌉Cⱼ com o C máximo medido.
+  Controle, agente, relógio e aprendizado dividem a thread "rastro-av2" e não se interrompem: Bᵢ é o
+  maior C de menor prioridade nessa thread (o agente pode segurá-la até o orçamento de 8 s); o mesmo
+  vale para o fixo GNSS e a presença, que rodam na thread principal. Para
+  essas quatro, a resposta medida conta da liberação nominal na grade da taxa fixa, então o atraso
+  causado por outra tarefa aparece nela.
+- **Consequências:** o Android escalona por CFS, não por prioridade fixa: a análise de Rate
+  Monotonic é o modelo, e os prazos perdidos medidos são a verificação.
+- **Decidido por:** proposta; confirmar pelos três integrantes
+
+### D-40 — Malha térmica e limites de proteção do aparelho
+- **Data:** 19/11/2026
+- **Decisão:** a cada 10 s a temperatura da bateria decide o nível: NORMAL, REDUZIDO (a partir de
+  40 °C: teto do perfil NORMAL, GNSS a 5 s) ou PAUSADO (a partir de 45 °C: teto ECONOMICO, GNSS a
+  30 s, inferência pausada), com histerese de 2 °C. Bateria até 15% força o perfil econômico e pausa
+  a inferência. Limites configuráveis no painel; um botão põe o limite 1 °C abaixo da temperatura
+  atual, para demonstrar a malha atuando sem esquentar o aparelho. Registro em `controle_*.csv`.
+- **Alternativas consideradas:** controle proporcional da taxa (mais fino, mas sem ganho visível
+  com três perfis); temperatura da CPU (não é exposta sem privilégio).
+- **Decidido por:** proposta; confirmar pelos três integrantes
+
+### D-41 — Posição reconciliada no SOS
+- **Data:** 19/11/2026
+- **Decisão:** ao enviar um SOS, com uma janela contínua de fixos GPS dos últimos 10 s, vai a
+  posição reconciliada do fixo mais recente que sobreviveu ao detector de erro grosseiro; sem janela,
+  vai o fixo bruto. O evento do histórico diz qual foi.
+- **Motivo:** pendência da arguição da AV1 ("ligar a correção ao SOS é o próximo passo").
+- **Decidido por:** proposta; confirmar pelos três integrantes
+
+### D-42 — Localização em segundo plano pedida no aplicativo
+- **Data:** 19/11/2026
+- **Decisão:** depois de ativar o Rastro, no Android 10+, se faltar `ACCESS_BACKGROUND_LOCATION`,
+  um diálogo explica e pede essa permissão sozinha (no Android 11+ abre a tela de ajustes). Uma vez
+  por abertura do app.
+- **Motivo:** pendência da D-23; pedir junto com a de primeiro plano é negado em silêncio (7.1 do
+  roteiro).
+- **Decidido por:** proposta; confirmar pelos três integrantes
+
+### D-43 — Modo coleta
+- **Data:** 19/11/2026
+- **Decisão:** chave no painel: GNSS a cada 30 s, rádio em busca contínua e um wake lock de até
+  15 min renovado a cada 10 s, para a coleta de vários dias da capacidade 7. Sem o modo coleta, o
+  comportamento da AV1 (GNSS a 1 s, wake lock de 4 h) não muda.
+- **Motivo:** GNSS a 1 s o dia inteiro esgota a bateria; o aprendizado só precisa de uma posição por
+  minuto. A busca contínua é o que torna válida a observação "sem contato".
+- **Decidido por:** proposta; confirmar pelos três integrantes
+
+### D-44 — Restrição de rumo com o giroscópio (análise no computador)
+- **Data:** 19/11/2026
+- **Decisão:** θ(k+1) − θ(k) − Δψₖ = 0 entre o rumo do GNSS e o giro do giroscópio entre dois
+  fixos, reconciliada pela mesma fórmula da AV1, com teste de medida para erro grosseiro. A variância
+  do giro vem de uma calibração estática (10 min parado: σ de 1 s e viés), comparada com a curva
+  normal. O rumo reconciliado substitui o do GNSS na reconciliação de posição, e o efeito é medido
+  nas mesmas janelas reais (fixos eliminados e γ antes e depois). Roda no `EvidenciasAv2Test`, não
+  no aparelho.
+- **Motivo:** sugestão do professor (IMU acoplada ao GNSS) e os 17 falsos alarmes da AV1 nas curvas.
+- **Alternativas consideradas:** filtro de Kalman INS/GNSS (fora do prazo); restrição conjunta de
+  posição e rumo numa só matriz (não linear no rumo).
+- **Consequências:** pode não melhorar; se não melhorar, entra como resultado e limitação.
+- **Decidido por:** proposta; confirmar pelos três integrantes

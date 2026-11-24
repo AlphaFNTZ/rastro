@@ -72,6 +72,41 @@ A complexidade reside em balancear estabilidade offline com física de redes (De
 | O sistema operacional (Xiaomi, Motorola) derrubar o *Foreground Service* ou bloquear o Wi-Fi Direct em segundo plano. | Alta | Empregar rede HTTP nativa ponta-a-ponta (NodeServer) sob `foregroundServiceType` declarado e validar nos aparelhos de Android mais "puro" da equipe. |
 | Tempo de *prefill* do modelo LLM estourar a janela de malha crítica do acelerômetro. | Média | Isolar a predição da rede mesh em thread separada do núcleo de tempo real e depender do *RuleEngine* para a detecção de queda em milissegundos. |
 
+## Adendo da AV2 — 19/11/2026
+
+Redigido com assistente de IA a partir das decisões D-33 a D-44 (`DECISIONS.md`); vale depois de
+confirmado pelos três integrantes. O texto acima continua sendo a proposta aprovada; este adendo
+diz o que mudou na implementação e por quê.
+
+**Grandeza física.** A IMU passa a ser usada inteira (D-33): o acelerômetro dá o estado de
+movimento; o giroscópio e o vetor de rotação dão o rumo do aparelho, que o GNSS não dá. A detecção
+de queda por pico de aceleração e atitude saiu do escopo (D-21), e com ela o SOS por cinemática pura
+previsto na capacidade 8.
+
+**Mapeamento das capacidades 6 a 10, como implementado.**
+
+| # | O que significa no nosso domínio | Teste de aceitação | Onde está a evidência |
+|---|---|---|---|
+| 6 | Dez tarefas periódicas medidas no aparelho: acelerômetro e giroscópio (20 ms), consumidor IMU, registro e fixo GNSS (1 s), presença (5 s), controle térmico (10 s), agente e relógio da frota (30 s) e aprendizado (60 s) | Cᵢ medido com dispersão, Rᵢ calculado por Rate Monotonic, prazos perdidos contados, sem e com carga concorrente | `resultados/av2/cap6_tarefas_*.md` |
+| 7 | Aprender onde e quando o nó encontra outros nós: lugares por agrupamento incremental e probabilidade de contato por lugar, faixa de 4 h e tipo de dia, em memória constante | Brier skill score da previsão nos dias retidos, depois da data de corte | `resultados/av2/cap7_*.md` |
+| 8 | O agente escolhe o perfil do rádio (busca e GNSS) pelas ferramentas do catálogo; o `RuleEngine` tem quatro saídas; o modelo local fica atrás da interface `Motor` | Orçamento de 8 s, saída validada, abstenção acionada, modelo desligado em execução sem o sistema parar | `resultados/av2/cap8_agente.md` e a demonstração |
+| 9 | Registros com posição cifrados com AES-256-GCM e chave no Keystore; diferença de relógio medida entre vizinhos; o mesmo SOS chegando por vários caminhos vira um alerta | IV diferente a cada linha, registro cifrado e decifrado, deriva medida, SOS fundido entre três aparelhos | `resultados/av2/cap9_*.md`, `AMEACAS.md` |
+| 10 | Ensaio cego dos dois motores sobre os dias retidos; speedup da reconciliação de 1 a 8 threads; TRL | Quatro métricas nos dois motores, cinco repetições por configuração, TRL justificado nível a nível | `resultados/av2/cap10_*.md` e o relatório |
+
+**O que mudou em relação à proposta.**
+
+- Capacidade 8: o `RuleEngine` não fixa a busca em 10 s; ele escolhe entre três perfis pela
+  previsão de contato, movimento, bateria e temperatura, e se abstém quando a evidência é fraca
+  (D-35).
+- Capacidade 9: não foi preciso alinhar as janelas de escuta pelos relógios. Só a descoberta entra
+  em ciclo; o anúncio fica sempre ligado, então quem procura encontra quem anuncia a qualquer
+  momento. A diferença de relógio medida serve à fusão do SOS (D-36).
+- Capacidade 10: o speedup medido é o da reconciliação, não o da inferência, porque o LiteRT-LM não
+  expõe o número de threads (D-37).
+- Dados: sete dias de coleta nos três aparelhos, com os dias 1 a 5 para treino e os seguintes
+  retidos; a data de corte é comitada em `docs/evidencias/dados/av2/corte.txt` antes da avaliação
+  (D-34). A proposta previa isolar só o último dia.
+
 ## Parecer do docente
 - [ ] Aprovada
 - [ ] Aprovada com ressalva
