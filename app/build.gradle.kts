@@ -35,6 +35,14 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        // AV2 (D-38): o LiteRT-LM 0.19.1 traz a kotlin-stdlib 2.4.0, e o Kotlin embutido no AGP 9.3 é o 2.2.0,
+        // que lê metadados só até a 2.3. Sem esta opção, toda a biblioteca padrão aparece como incompatível.
+        freeCompilerArgs.add("-Xskip-metadata-version-check")
+    }
+}
+
 dependencies {
     implementation(libs.androidx.viewpager)
     implementation(libs.tink.android)
@@ -46,6 +54,7 @@ dependencies {
     implementation(libs.material)
     implementation(libs.google.play.services.nearby)
     implementation(libs.maplibre)
+    implementation(libs.litertlm.android)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     androidTestImplementation(libs.androidx.espresso.core)
