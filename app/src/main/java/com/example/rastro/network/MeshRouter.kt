@@ -9,7 +9,9 @@ class MeshRouter(
     private val transmitir: (mensagem: Mensagem, excetoEndpoint: String?) -> Int,
     private val entregar: (vindoDe: String, mensagem: Mensagem) -> Unit,
     capacidadeHistorico: Int = 256,
-    private val nomeLocal: () -> String? = { null }
+    private val nomeLocal: () -> String? = { null },
+    /** AV2 (capacidade 9): cópia de um SOS já visto, chegando por outro vizinho. Não é reencaminhada nem confirmada de novo. */
+    private val duplicada: (vindoDe: String, mensagem: Mensagem) -> Unit = { _, _ -> }
 ) {
     private val vistas = MensagensVistas(capacidadeHistorico)
 
@@ -21,7 +23,10 @@ class MeshRouter(
     }
 
     fun receber(vindoDe: String, mensagem: Mensagem) {
-        if (!vistas.primeiraVez(mensagem.id)) return
+        if (!vistas.primeiraVez(mensagem.id)) {
+            if (mensagem.tipo == TipoMensagem.SOS_MANUAL && mensagem.origem != noLocal) duplicada(vindoDe, mensagem)
+            return
+        }
 
         when (mensagem.tipo) {
             TipoMensagem.SOS_MANUAL -> {

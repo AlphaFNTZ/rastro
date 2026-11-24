@@ -33,6 +33,8 @@ class NearbyTransport(
         fun vizinhosAlterados(vizinhos: List<Vizinho>)
         fun recebida(endpointId: String, mensagem: Mensagem)
         fun chatRecebido(endpointId: String, bytes: ByteArray) {}
+        /** AV2 (capacidade 9): quadro de sincronia de relógio vindo de um vizinho direto. */
+        fun relogioRecebido(endpointId: String, bytes: ByteArray) {}
     }
 
     private val client: ConnectionsClient = Nearby.getConnectionsClient(context.applicationContext)
@@ -40,10 +42,30 @@ class NearbyTransport(
     private val vizinhos = LinkedHashMap<String, Vizinho>()
     private var anuncioLocal = AnuncioNo.codificar(noLocal, nomeLocal)
     private var ativo = false
+    // AV2 (capacidade 8): busca em ciclo. buscaLigadaS >= buscaCicloS significa busca contínua (o padrão).
+    private var buscaLigadaS = 60
+    private var buscaCicloS = 60
+    private var descobrindo = false
+    private val alternarBusca = object : Runnable {
+        override fun run() {
+            if (!ativo || buscaLigadaS >= buscaCicloS) return
+            if (descobrindo) {
+                client.stopDiscovery(); descobrindo = false
+                main.postDelayed(this, (buscaCicloS - buscaLigadaS) * 1000L)
+            } else {
+                iniciarDescoberta()
+                main.postDelayed(this, buscaLigadaS * 1000L)
+            }
+        }
+    }
 
     private val payloadCallback = object : PayloadCallback() {
         override fun onPayloadReceived(endpointId: String, payload: Payload) {
             val bytes = payload.asBytes() ?: return
+            if (com.example.rastro.av2.QuadroRelogio.reconhece(bytes)) {
+                main.post { if (ativo) eventos.relogioRecebido(endpointId, bytes) }
+                return
+            }
             if (com.example.rastro.chat.ChatFrame.recognizes(bytes) || com.example.rastro.chat.CustodyFrame.recognizes(bytes) || com.example.rastro.chat.ForwardFrame.recognizes(bytes)) {
                 if (bytes.size <= com.example.rastro.chat.ChatFrame.MAX_BYTES) main.post { if (ativo) eventos.chatRecebido(endpointId, bytes) }
                 return
@@ -132,13 +154,41 @@ class NearbyTransport(
         if (ativo) return
         ativo = true
         val advertising = AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()
-        val discovery = DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()
         client.startAdvertising(anuncioLocal, SERVICE_ID, conexoes, advertising)
             .addOnSuccessListener { publicarStatus("Rastro visível para aparelhos próximos") }
             .addOnFailureListener { publicarStatus("Falha ao anunciar: ${it.message ?: it.javaClass.simpleName}") }
+        iniciarDescoberta(anunciar = true)
+        if (buscaLigadaS < buscaCicloS) main.postDelayed(alternarBusca, buscaLigadaS * 1000L)
+    }
+
+    private fun iniciarDescoberta(anunciar: Boolean = false) {
+        if (descobrindo) return
+        descobrindo = true
+        val discovery = DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()
         client.startDiscovery(SERVICE_ID, descoberta, discovery)
-            .addOnSuccessListener { publicarStatus("Descoberta automática Nearby ativa") }
-            .addOnFailureListener { publicarStatus("Falha na descoberta: ${it.message ?: it.javaClass.simpleName}") }
+            .addOnSuccessListener { if (anunciar) publicarStatus("Descoberta automática Nearby ativa") }
+            .addOnFailureListener { descobrindo = false; publicarStatus("Falha na descoberta: ${it.message ?: it.javaClass.simpleName}") }
+    }
+
+    /**
+     * AV2: define o ciclo de busca. O anúncio continua sempre ligado (os outros nos encontram) e os
+     * enlaces já estabelecidos não caem; só a procura por novos vizinhos liga e desliga.
+     * Chamar na thread principal.
+     */
+    fun definirBusca(ligadaS: Int, cicloS: Int) {
+        require(ligadaS > 0 && cicloS > 0)
+        if (ligadaS == buscaLigadaS && cicloS == buscaCicloS) return
+        buscaLigadaS = ligadaS; buscaCicloS = cicloS
+        main.removeCallbacks(alternarBusca)
+        if (!ativo) return
+        iniciarDescoberta()
+        if (ligadaS < cicloS) main.postDelayed(alternarBusca, ligadaS * 1000L)
+    }
+
+    /** AV2: quadro pequeno para UM vizinho direto, fora do roteamento por inundação (sincronia de relógio). */
+    fun enviarDireto(endpointId: String, bytes: ByteArray) {
+        if (!ativo || bytes.size > Mensagem.MAX_BYTES || vizinhos[endpointId]?.estado != EstadoVizinho.CONECTADO) return
+        client.sendPayload(endpointId, Payload.fromBytes(bytes))
     }
 
     fun atualizarNome(nome: String) {
@@ -177,6 +227,8 @@ class NearbyTransport(
     override fun close() {
         if (!ativo) return
         ativo = false
+        main.removeCallbacks(alternarBusca)
+        descobrindo = false
         client.stopDiscovery()
         client.stopAdvertising()
         client.stopAllEndpoints()
