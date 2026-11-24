@@ -37,3 +37,10 @@ google-services.json
 *.litertlm
 *.tflite
 *.task
+
+# Python (scripts de documentos)
+__pycache__/
+
+# Registros brutos da coleta da AV2 (têm a posição real de casa e trabalho): nunca versionar.
+# Só o que o LEIAME de docs/evidencias/dados/av2 permite vai para o repositório.
+/coleta_av2/
