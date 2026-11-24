@@ -79,7 +79,25 @@ class RastroService : Service(), NearbyTransport.Eventos {
     private val main = Handler(Looper.getMainLooper())
     private val buffer = CircularImuBuffer(500)
     /** Registro em CSV dos fixos e da aquisição 1 Hz (AV1, capacidades 4 e 5). Nada sai do aparelho. */
-    private val gravador by lazy { GravadorAquisicao(this) }
+    /** AV2: aprendizado, agente, malha térmica, instrumentação, relógio e fusão de SOS (camadas 2 e 3). */
+    val av2: com.example.rastro.av2.Av2Runtime by lazy {
+        com.example.rastro.av2.Av2Runtime(this, object : com.example.rastro.av2.Av2Runtime.Ponte {
+            override fun aplicarPerfil(perfil: com.example.rastro.av2.PerfilRadio, periodoGnssS: Int) {
+                if (!estado.ativo) return
+                transporte.definirBusca(perfil.buscaLigadaS, perfil.cicloS)
+                val novo = periodoGnssS * 1000L
+                if (novo != intervaloGnssMs) { intervaloGnssMs = novo; iniciarGnss() }
+            }
+            override fun enviarQuadroRelogio(endpointId: String, bytes: ByteArray) {
+                if (estado.ativo) transporte.enviarDireto(endpointId, bytes)
+            }
+        })
+    }
+    private val gravador by lazy {
+        GravadorAquisicao(this, cofre = { av2.cofreRegistros() }, medidorRegistro = av2.medidorRegistro)
+    }
+    /** Período pedido ao GNSS: 1 s (padrão da AV1) ou o do perfil escolhido pelo agente / modo de coleta. */
+    private var intervaloGnssMs = ConfiguracaoLocalizacao.INTERVALO_MS
     private val historico = HistoricoSessao()
     private val pendentes = ConfirmacoesPendentes(SystemClock::elapsedRealtime)
     private val rotasIndiretas = LinkedHashMap<String, RotaIndireta>()
@@ -100,17 +118,31 @@ class RastroService : Service(), NearbyTransport.Eventos {
     private val anunciarPresenca = object : Runnable {
         override fun run() {
             if (!anunciosPresencaAtivos || !estado.ativo) return
+            val t0 = SystemClock.elapsedRealtimeNanos()
             router.originar(Mensagem.presenca(noLocal, nomeLocal))
             chat.tick()
             expirarRotas()
             atualizarIdadePosicao()
             main.postDelayed(this, INTERVALO_PRESENCA_MS)
+            av2.medidorPresenca.registrar(t0, SystemClock.elapsedRealtimeNanos())
         }
     }
 
     private val gpsListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
+            val t0 = SystemClock.elapsedRealtimeNanos()
+            tratarFixo(location)
+            av2.medidorGnss.registrar(t0, SystemClock.elapsedRealtimeNanos())
+        }
+        override fun onProviderDisabled(provider: String) = this@RastroService.provedorDesligado(provider)
+        override fun onProviderEnabled(provider: String) = this@RastroService.provedorLigado(provider)
+        @Deprecated("Callback necessário na API 26")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+    }
+
+    private fun tratarFixo(location: Location) {
             gravador.registrarFix(location)
+            runCatching { GravadorAquisicao.paraRegistro(location) }.getOrNull()?.let(av2::aoFixo)
             val leitura = PosicaoMapper.converter(location)
             val agora = SystemClock.elapsedRealtime()
             if (leitura != null && leitura.tempoMonotonicoMs <= agora &&
@@ -131,16 +163,15 @@ class RastroService : Service(), NearbyTransport.Eventos {
                     )
             }
             publicar(estado.copy(gnss = texto))
-        }
-        override fun onProviderDisabled(provider: String) {
-            atualizarIdadePosicao()
-            publicar(estado.copy(localizacaoStatus = "Provedor $provider desligado; aguardando localização disponível"))
-        }
-        override fun onProviderEnabled(provider: String) {
-            publicar(estado.copy(localizacaoStatus = "Aguardando nova leitura de localização"))
-        }
-        @Deprecated("Callback necessário na API 26")
-        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+    }
+
+    private fun provedorDesligado(provider: String) {
+        atualizarIdadePosicao()
+        publicar(estado.copy(localizacaoStatus = "Provedor $provider desligado; aguardando localização disponível"))
+    }
+
+    private fun provedorLigado(provider: String) {
+        publicar(estado.copy(localizacaoStatus = "Aguardando nova leitura de localização"))
     }
 
     override fun onCreate() {
@@ -158,9 +189,10 @@ class RastroService : Service(), NearbyTransport.Eventos {
         val limite = getSharedPreferences("rastro-no", MODE_PRIVATE).getLong("idade-posicao-ms", ConfiguracaoLocalizacao.LIMITE_RECENTE_PADRAO_MS)
         estado = estado.copy(nomeLocal = nomeLocal, limitePosicaoRecenteMs = limite.takeIf(ConfiguracaoLocalizacao::limiteValido)
             ?: ConfiguracaoLocalizacao.LIMITE_RECENTE_PADRAO_MS)
-        imu = ImuSensorSource(this, buffer)
+        imu = ImuSensorSource(this, buffer, av2.medidorImu)
         transporte = NearbyTransport(this, noLocal, nomeLocal, this)
-        router = MeshRouter(noLocal, transporte::enviar, ::entregarLocalmente, capacidadeHistorico = 2048, nomeLocal = { nomeLocal })
+        router = MeshRouter(noLocal, transporte::enviar, ::entregarLocalmente, capacidadeHistorico = 2048, nomeLocal = { nomeLocal },
+            duplicada = { vindoDe, mensagem -> av2.aoSos(mensagem, noDoEnlace(vindoDe)) })
         registrar("Nó ${noLocal.take(8)} preparado para Nearby P2P_CLUSTER")
     }
 
@@ -175,6 +207,7 @@ class RastroService : Service(), NearbyTransport.Eventos {
         transporte.iniciar()
         chat.attach({ bytes, except -> if (estado.ativo) transporte.enviarChat(bytes, except) }, { endpoint,bytes -> if(estado.ativo) transporte.enviarCustodia(endpoint,bytes) })
         gravador.iniciar()
+        av2.iniciar()
         publicar(estado.copy(ativo = true, status = "Descoberta automática iniciada"))
         iniciarAnunciosPresenca()
         iniciarGnss()
@@ -201,14 +234,22 @@ class RastroService : Service(), NearbyTransport.Eventos {
         }
         atualizarIdadePosicao()
         val leitura = estado.posicaoLocal
-        val mensagem = Mensagem.sos(noLocal, nomeLocal, System.currentTimeMillis(), leitura?.posicao,
+        // AV2: com uma janela contínua de fixos GPS recente, vai a posição reconciliada (capacidade 2), sem o fixo
+        // que o detector de erro grosseiro eliminar; sem janela (GNSS lento ou recém-ligado), vai o fixo bruto.
+        val reconciliada = av2.posicaoParaSos()
+        val posicao = reconciliada?.let {
+            runCatching { LocalizacaoSos(it.latitude, it.longitude, leitura?.posicao?.precisaoMetros, it.tempoUtcMs) }.getOrNull()
+        } ?: leitura?.posicao
+        val mensagem = Mensagem.sos(noLocal, nomeLocal, System.currentTimeMillis(), posicao,
             leitura?.idade(SystemClock.elapsedRealtime()), estado.estadoLocalizacao)
         if (!router.originar(mensagem)) {
             publicar(estado.copy(sos = "Falha ao enviar: nenhum enlace disponível"))
             return
         }
         pendentes.registrar(mensagem.id)
-        registrar("SOS enviado para a malha", TipoEvento.ENVIO, mensagem = mensagem)
+        registrar(if (reconciliada != null) "SOS enviado para a malha com posição reconciliada (janela de ${reconciliada.fixosUsados} fixos, " +
+            "${reconciliada.eliminados} eliminado(s), ajuste de ${"%.1f".format(reconciliada.ajusteM)} m)" else "SOS enviado para a malha com o fixo bruto",
+            TipoEvento.ENVIO, mensagem = mensagem)
         publicar(estado.copy(sos = "SOS ${mensagem.id.take(8)} enviado; aguardando ACK multi-hop"))
         main.postDelayed({
             if (pendentes.expirar(mensagem.id)) {
@@ -247,10 +288,17 @@ class RastroService : Service(), NearbyTransport.Eventos {
         var total = 0L
         var primeiro = 0L
         var ultimo = 0L
+        // D-22 resolvida na AV2: taxa FIXA (scheduleAtFixedRate), o período não se acumula com o tempo de execução.
+        val primeiraLiberacaoNs = SystemClock.elapsedRealtimeNanos() + 1_000_000_000L
+        var ativacao = 0L
         consumidor = Executors.newSingleThreadScheduledExecutor { Thread(it, "rastro-consumidor-imu") }.also {
-            it.scheduleWithFixedDelay({
+            it.scheduleAtFixedRate({
+                val t0 = SystemClock.elapsedRealtimeNanos()
                 val lote = buffer.drenar()
                 gravador.registrarImu(lote, buffer.descartadas)
+                av2.aoLoteImu(lote)
+                av2.medidorConsumidor.registrar(t0, SystemClock.elapsedRealtimeNanos(), primeiraLiberacaoNs + ativacao * 1_000_000_000L)
+                ativacao++
                 if (lote.isNotEmpty()) {
                     if (primeiro == 0L) primeiro = lote.first().timestampMonotonicoNs
                     ultimo = lote.last().timestampMonotonicoNs
@@ -288,7 +336,7 @@ class RastroService : Service(), NearbyTransport.Eventos {
             val provedores = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
                 .filter { it in localizacao.allProviders && (it != LocationManager.GPS_PROVIDER || precisaPermitida()) }
             provedores.forEach { provider ->
-                localizacao.requestLocationUpdates(provider, ConfiguracaoLocalizacao.INTERVALO_MS, 0f, gpsListener, Looper.getMainLooper())
+                localizacao.requestLocationUpdates(provider, intervaloGnssMs, 0f, gpsListener, Looper.getMainLooper())
             }
             gnssAtivo = provedores.isNotEmpty()
             publicar(estado.copy(localizacaoStatus = when {
@@ -337,6 +385,8 @@ class RastroService : Service(), NearbyTransport.Eventos {
             registrar("Aparelho saiu dos vizinhos diretos", TipoEvento.CONEXAO, it.identidade)
         }
         val conectados = vizinhos.count { it.estado == EstadoVizinho.CONECTADO }
+        av2.aoVizinhos(vizinhos.filter { it.estado == EstadoVizinho.CONECTADO }
+            .map { com.example.rastro.av2.Av2Runtime.VizinhoRef(it.endpointId, it.identidade.id, it.identidade.nome) })
         val idsDiretos = vizinhos.filter { it.estado == EstadoVizinho.CONECTADO }.map { it.identidade.id }.toSet()
         rotasIndiretas.entries.removeAll { (id, rota) -> id in idsDiretos || rota.via.id !in idsDiretos }
         publicar(estado.copy(vizinhos = vizinhos,
@@ -349,12 +399,19 @@ class RastroService : Service(), NearbyTransport.Eventos {
 
     override fun chatRecebido(endpointId: String, bytes: ByteArray) = chat.receive(bytes, endpointId)
 
+    override fun relogioRecebido(endpointId: String, bytes: ByteArray) = av2.aoQuadroRelogio(endpointId, bytes)
+
+    /** Nó (id) por trás de um enlace Nearby; o próprio endpoint se o vizinho já saiu. */
+    private fun noDoEnlace(endpointId: String): String =
+        estado.vizinhos.firstOrNull { it.endpointId == endpointId }?.identidade?.id ?: endpointId
+
     override fun recebida(endpointId: String, mensagem: Mensagem) = router.receber(endpointId, mensagem)
 
     private fun entregarLocalmente(vindoDe: String, mensagem: Mensagem) {
         when (mensagem.tipo) {
             TipoMensagem.SOS_MANUAL -> {
                 val via = estado.vizinhos.firstOrNull { it.endpointId == vindoDe }?.identidade
+                if (mensagem.origem != noLocal) av2.aoSos(mensagem, via?.id ?: vindoDe)
                 if (historico.receber(mensagem, System.currentTimeMillis(), via)) {
                     publicar(estado.copy(ultimoSos = historico.ultimoSos,
                         sos = "SOS recebido de ${mensagem.nomeOrigem ?: mensagem.origem.take(8)}; ACK de recebimento enviado"))
@@ -405,9 +462,11 @@ class RastroService : Service(), NearbyTransport.Eventos {
     fun pararRastro() {
         if (destruindo) return
         pararSensores()
+        av2.parar()
         gravador.parar()
         if (gnssAtivo) localizacao.removeUpdates(gpsListener)
         gnssAtivo = false
+        intervaloGnssMs = ConfiguracaoLocalizacao.INTERVALO_MS
         chat.detach()
         transporte.close()
         pendentes.clear()
@@ -427,6 +486,7 @@ class RastroService : Service(), NearbyTransport.Eventos {
         anunciosPresencaAtivos = false
         imu.parar()
         consumidor?.shutdownNow()
+        av2.destruir()
         gravador.parar()
         if (gnssAtivo) localizacao.removeUpdates(gpsListener)
         chat.detach()

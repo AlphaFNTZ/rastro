@@ -160,6 +160,11 @@ class ConfiguracaoActivity : TelaRastroActivity() {
                 setAllCaps(false)
                 setOnClickListener { startActivity(Intent(this@ConfiguracaoActivity, com.example.rastro.av1.EnsaioActivity::class.java)) }
             })
+            addView(Button(this@ConfiguracaoActivity).apply {
+                text = "Abrir painel AV2 (agente, aprendizado, frota, cifra)"
+                setAllCaps(false)
+                setOnClickListener { startActivity(Intent(this@ConfiguracaoActivity, com.example.rastro.av2.PainelAv2Activity::class.java)) }
+            })
             // O builder só estiliza um TextView filho direto do ScrollView; aqui o filho é a coluna.
             diagnostico?.setTextAppearance(R.style.Rastro_DialogBody)
             addView(diagnostico)

@@ -74,6 +74,8 @@
         <activity android:name=".ChatActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".CustodyActivity" android:exported="false" />
         <activity android:name=".av1.EnsaioActivity" android:exported="false" />
+        <activity android:name=".av2.PainelAv2Activity" android:exported="false" />
+        <activity android:name=".av2.SetaSosActivity" android:exported="false" />
         <activity android:name=".QrScanActivity" android:exported="false" android:screenOrientation="behind" android:configChanges="orientation|screenSize" />
     </application>
 

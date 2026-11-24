@@ -23,8 +23,15 @@ class MainActivity : TelaRastroActivity() {
         override fun handleOnBackPressed() { selecionarAba(AbaNavegacao.HOME) }
     }
     private var acaoPendente: String? = null
+    // AV2: seta até o SOS no cartão. O vetor de rotação só fica registrado com a tela visível e um SOS com posição.
+    private lateinit var bussolaSos: com.example.rastro.av2.Bussola
+    private var rumoAparelho = Double.NaN
+    private var bussolaLigada = false
+    private var resumida = false
+    private var pediuSegundoPlano = false
+    private val permissaoSegundoPlano = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val permissoes = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (permissoesObrigatorias().all(::permitida)) iniciarRastro()
+        if (permissoesObrigatorias().all(::permitida)) { iniciarRastro(); pedirSegundoPlanoSeFaltar() }
         else findViewById<TextView>(R.id.status).text = "Autorize os dispositivos próximos para iniciar o Rastro"
     }
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,13 +82,17 @@ class MainActivity : TelaRastroActivity() {
         findViewById<View>(R.id.btn_ativar_rastro).setOnClickListener {
             val faltantes = (permissoesObrigatorias() + listOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION) +
                 if (Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList()).distinct().filterNot(::permitida)
-            if (faltantes.isEmpty()) iniciarRastro() else permissoes.launch(faltantes.toTypedArray())
+            if (faltantes.isEmpty()) { iniciarRastro(); pedirSegundoPlanoSeFaltar() } else permissoes.launch(faltantes.toTypedArray())
         }
         findViewById<View>(R.id.btn_desativar_rastro).setOnClickListener { servico?.pararRastro() }
         findViewById<View>(R.id.btn_enviar_sos).setOnClickListener { servico?.enviarSos() }
         findViewById<View>(R.id.fab_minha_localizacao).setOnClickListener { controlesMapa.mapa.minhaLocalizacao() }
         findViewById<View>(R.id.fab_ver_sos).setOnClickListener { controlesMapa.mapa.verSos() }
         findViewById<View>(R.id.card_alerta_sos).setOnClickListener { controlesMapa.detalhes() }
+        findViewById<View>(R.id.card_alerta_sos).setOnLongClickListener {
+            startActivity(Intent(this, com.example.rastro.av2.SetaSosActivity::class.java)); true
+        }
+        bussolaSos = com.example.rastro.av2.Bussola(this) { r, _ -> rumoAparelho = r; atualizarSeta() }
         findViewById<View>(R.id.map_details).setOnClickListener { controlesMapa.detalhes() }
         findViewById<View>(R.id.status).setOnClickListener { controlesMapa.detalhes() }
         // Atalho do MVP da AV1: toque longo no status abre a tela de ensaio (reconciliação ao vivo).
@@ -107,8 +118,8 @@ class MainActivity : TelaRastroActivity() {
         intent.removeExtra(EXTRA_MAPA)
     }
     override fun onStart() { super.onStart(); controlesMapa.mapa.onStart(); controlesMapa.observarOffline() }
-    override fun onResume() { super.onResume(); controlesMapa.mapa.onResume(); controlesMapa.atualizar(estadoAtual) }
-    override fun onPause() { controlesMapa.mapa.onPause(); super.onPause() }
+    override fun onResume() { super.onResume(); resumida = true; controlesMapa.mapa.onResume(); controlesMapa.atualizar(estadoAtual); ajustarBussola() }
+    override fun onPause() { resumida = false; ajustarBussola(); controlesMapa.mapa.onPause(); super.onPause() }
     override fun onStop() { controlesMapa.pararObservarOffline(); controlesMapa.mapa.onStop(); super.onStop() }
     override fun onLowMemory() { super.onLowMemory(); controlesMapa.mapa.onLowMemory() }
     override fun onSaveInstanceState(out: Bundle) { controlesMapa.mapa.salvar(out); out.putInt(EXTRA_ABA, paginas.currentItem); out.putString(EXTRA_MAPA, acaoPendente); super.onSaveInstanceState(out) }
@@ -129,9 +140,47 @@ class MainActivity : TelaRastroActivity() {
         findViewById<View>(R.id.fab_ver_sos).isEnabled = estado.ultimoSos?.mensagem?.localizacao != null
         findViewById<View>(R.id.card_alerta_sos).visibility = if (estado.ultimoSos == null) View.GONE else View.VISIBLE
         findViewById<TextView>(R.id.tv_ultimo_sos_resumo).text = estado.ultimoSos?.mensagem?.let {
-            "Último SOS recebido · ${it.nomeOrigem ?: it.origem.take(8)}\nToque para horários, posição e detalhes"
+            "Último SOS recebido · ${it.nomeOrigem ?: it.origem.take(8)}\nToque para detalhes · toque longo para a seta"
         }.orEmpty()
         controlesMapa.atualizar(estado)
+        ajustarBussola()
+        atualizarSeta()
+    }
+
+    private fun ajustarBussola() {
+        if (!::bussolaSos.isInitialized) return
+        val querer = resumida && estadoAtual.ultimoSos?.mensagem?.localizacao != null
+        if (querer && !bussolaLigada) { bussolaSos.iniciar(); bussolaLigada = true }
+        if (!querer && bussolaLigada) { bussolaSos.parar(); bussolaLigada = false; rumoAparelho = Double.NaN }
+    }
+
+    /** α = β − (ψ + D): azimute até o SOS menos o rumo verdadeiro do aparelho. */
+    private fun atualizarSeta() {
+        val seta = findViewById<com.example.rastro.av2.SetaView>(R.id.seta_sos) ?: return
+        val distancia = findViewById<TextView>(R.id.tv_distancia_sos)
+        val alvo = estadoAtual.ultimoSos?.mensagem?.localizacao
+        val local = estadoAtual.posicaoLocal?.posicao
+        if (alvo == null || local == null) { seta.anguloRad = Double.NaN; distancia.text = if (alvo == null) "" else "sem GNSS"; return }
+        val r = com.example.rastro.av2.CalculoSeta.calcular(local.latitude, local.longitude, alvo.latitude, alvo.longitude,
+            if (rumoAparelho.isNaN()) 0.0 else rumoAparelho, System.currentTimeMillis())
+        seta.anguloRad = if (rumoAparelho.isNaN()) Double.NaN else r.anguloRad
+        distancia.text = com.example.rastro.av2.CalculoSeta.distanciaTexto(r.distanciaM)
+    }
+
+    /**
+     * D-23 resolvida na AV2: a localização em segundo plano é pedida SEPARADAMENTE e depois da de primeiro
+     * plano (pedir as duas juntas é negado em silêncio pelo Android 10+). No Android 11+ abre a tela de ajustes.
+     */
+    private fun pedirSegundoPlanoSeFaltar() {
+        if (Build.VERSION.SDK_INT < 29 || pediuSegundoPlano) return
+        if (!permitida(Manifest.permission.ACCESS_FINE_LOCATION) && !permitida(Manifest.permission.ACCESS_COARSE_LOCATION)) return
+        if (permitida(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) return
+        pediuSegundoPlano = true
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle("Localização com a tela bloqueada")
+            .setMessage("Para o Rastro continuar registrando a posição com a tela bloqueada, escolha \"Permitir o tempo todo\" na próxima tela. " +
+                "Sem isso o SOS continua funcionando, mas a posição enviada pode ficar antiga.")
+            .setPositiveButton("Continuar") { _, _ -> permissaoSegundoPlano.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) }
+            .setNegativeButton("Agora não", null).show()
     }
     private fun iniciarRastro() = ContextCompat.startForegroundService(this, Intent(this, RastroService::class.java).setAction(RastroService.ACTION_START))
     private fun permitida(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
