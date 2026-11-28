@@ -1,0 +1,4 @@
+# Evidências que os testes geram (EvidenciasAv1Test e EvidenciasAv2Test): sempre com fim de linha LF.
+# No Windows, com core.autocrlf=true, o checkout gravava CRLF e os testes regravavam LF; o Git
+# marcava esses arquivos como alterados sem nenhuma mudança de conteúdo.
+docs/evidencias/resultados/** text eol=lf
