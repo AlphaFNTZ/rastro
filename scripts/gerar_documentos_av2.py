@@ -467,7 +467,7 @@ def gerar_slides():
         texto(sl, 19.2, y + 0.05, 13, 1.5, d, tam=14, espaco=0)
     forma(sl, 1.6, 12.6, 30.67, 4.8, fill=VERDE_CLARO, raio_cm=0.4)
     texto(sl, 2.2, 12.95, 14, 0.8, "Validação cega", tam=16, negrito=True, cor=VERDE_, espaco=0)
-    texto(sl, 2.2, 13.9, 14.5, 3.4, "Dias 1 a 5: treino. corte.txt comitado antes de avaliar; nos dias retidos o modelo fica congelado e prevê cada minuto antes de vê-lo.",
+    texto(sl, 2.2, 13.9, 14.5, 3.4, "Treino: 28/11 a 01/12. corte.txt comitado antes de avaliar; nos dias retidos o modelo fica congelado e prevê cada minuto antes de vê-lo.",
           tam=13.5, espaco=0)
     imagem_formula(sl, r"\mathrm{BSS} = 1 - \frac{\mathrm{BS}_{modelo}}{\mathrm{BS}_{base}},\quad \mathrm{BS} = \frac{1}{N}\sum_k (p_k - x_k)^2",
                    17.2, 13.1, 1.6, cor="#0D0F14", nome="bss", largura_max=14.6)

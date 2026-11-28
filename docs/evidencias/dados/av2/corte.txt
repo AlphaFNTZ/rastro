@@ -1,2 +1,3 @@
-# congelado em 24/11/2026, antes de rodar o ensaio cego
-25/11/2026 00:00
+# congelado em 28/11/2026, antes do primeiro dia da coleta e de rodar o ensaio cego
+# substitui 25/11/2026 00:00: a coleta marcada para 20 a 26/11 foi adiada antes de qualquer dado (D-34)
+02/12/2026 00:00

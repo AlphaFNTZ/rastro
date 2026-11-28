@@ -3,7 +3,7 @@
 | Evidência | Situação |
 |---|---|
 | Cap. 6 — tabela de tarefas | pendente: tarefas_*.csv |
-| Cap. 7 — aprendizado e predição | pendente: corte.txt e observacoes_*.csv |
+| Cap. 7 — aprendizado e predição | pendente: observacoes_*.csv |
 | Cap. 8 — agente, saída inválida, recuo e abstenção | pendente: decisoes_*.csv / ensaio_cego_decisoes_*.csv |
 | Cap. 9 — frota: deriva de relógio e SOS fundido | pendente: relogio_*.csv e fusao_*.csv de 2 ou 3 aparelhos |
 | Cap. 9 — registro cifrado e decifrado | pendente: um *.csv.cif e o mesmo *.csv exportado |

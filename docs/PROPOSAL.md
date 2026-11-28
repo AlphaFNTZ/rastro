@@ -103,9 +103,9 @@ previsto na capacidade 8.
   momento. A diferença de relógio medida serve à fusão do SOS (D-36).
 - Capacidade 10: o speedup medido é o da reconciliação, não o da inferência, porque o LiteRT-LM não
   expõe o número de threads (D-37).
-- Dados: sete dias de coleta nos três aparelhos, com os dias 1 a 5 para treino e os seguintes
-  retidos; a data de corte é comitada em `docs/evidencias/dados/av2/corte.txt` antes da avaliação
-  (D-34). A proposta previa isolar só o último dia.
+- Dados: seis dias de coleta nos três aparelhos (28/11 a 03/12), com 28/11 a 01/12 para treino e
+  02 e 03/12 retidos; a data de corte é comitada em `docs/evidencias/dados/av2/corte.txt` antes da
+  avaliação (D-34). A proposta previa isolar só o último dia.
 
 ## Parecer do docente
 - [ ] Aprovada

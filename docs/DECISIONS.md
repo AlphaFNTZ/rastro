@@ -414,7 +414,7 @@ pelos três integrantes antes do merge**; o campo "Decidido por" fica como propo
 - **Decidido por:** proposta; confirmar pelos três integrantes
 
 ### D-34 — Capacidade 7: aprender quando e onde o nó encontra outros nós
-- **Data:** 19/11/2026
+- **Data:** 19/11/2026 (separação treino/retido remarcada em 28/11/2026)
 - **Decisão:** uma observação por minuto (`observacoes_*.csv`): posição num plano anônimo, estado
   de movimento, vizinhos conectados, bateria e temperatura. Lugares por agrupamento incremental
   (líder, raio 75 m, no máximo 16, recicla o menos visitado). Probabilidade de contato por
@@ -422,9 +422,12 @@ pelos três integrantes antes do merge**; o campo "Decidido por" fica como propo
   p ← p + η(x − p) com η = max(1/n; 0,05). Tabela de tamanho fixo (434 valores). Previsão com recuo
   para a faixa e depois para o global quando a célula tem menos de 5 observações.
   Só observações com o rádio em busca contínua ensinam ausência de contato.
-  **Separação treino/retido:** dias 1 a 5 da coleta são treino, os dias seguintes são retidos. A data
-  de corte vai em `docs/evidencias/dados/av2/corte.txt`, que é comitado no fim do 5º dia, ANTES de
-  rodar a avaliação; o histórico do Git prova a ordem.
+  **Separação treino/retido:** a coleta vai de 28/11 a 03/12/2026; de 28/11 a 01/12 é treino, 02 e
+  03/12 são retidos. A data de corte (02/12/2026 00:00) está em `docs/evidencias/dados/av2/corte.txt`,
+  comitado em 28/11, antes do primeiro dia de coleta e de qualquer avaliação; o histórico do Git
+  prova a ordem. O plano anterior (coleta de 20 a 26/11, corte em 25/11) foi adiado antes de qualquer
+  dado ser coletado; o treino ficou com 4 dias, e não 5, para a entrega caber no prazo (slides na
+  `main` até 06/12).
 - **Motivo:** o domínio é a malha, e o recurso escasso é a bateria gasta procurando vizinhos; saber
   onde e quando há vizinhos permite procurar menos quando é improvável encontrar (D-35).
 - **Alternativas consideradas:** prever o próprio lugar (plano B, se houver poucos encontros);

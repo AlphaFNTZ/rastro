@@ -1,7 +1,7 @@
 ---
 title: "Rastro — Relatório final da AV2"
 subtitle: "GAT108 Automação Avançada · Projeto Integrador · Capacidades 6 a 10"
-date: "Rascunho de 19/11/2026 · os números vêm da coleta de 20 a 26/11"
+date: "Rascunho de 28/11/2026 · os números vêm da coleta de 28/11 a 03/12"
 ---
 
 <!--
@@ -121,7 +121,7 @@ Com menos de 5 observações na célula, a previsão recua para a faixa e depois
 com o rádio em busca contínua ensinam "sem contato" (modo coleta, D-43): com a busca desligada, não
 achar vizinho não diz nada.
 
-**Validação.** A separação foi congelada antes de avaliar: os dias 1 a 5 são treino e os seguintes
+**Validação.** A separação foi congelada antes de avaliar: de 28/11 a 01/12 é treino, e 02 e 03/12
 são retidos; a data de corte está em `docs/evidencias/dados/av2/corte.txt`, comitado antes de rodar
 a avaliação (o histórico do Git prova a ordem). Nos dias retidos o modelo fica congelado e prevê cada
 minuto antes de vê-lo. A métrica é o escore de Brier e o ganho sobre a linha de base:

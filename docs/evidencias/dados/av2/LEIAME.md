@@ -33,8 +33,8 @@ Uma linha com a data e a hora de Brasília, no formato `dd/MM/aaaa HH:mm`; linha
 `#` são comentário. Exemplo:
 
 ```
-# congelado em 24/11/2026, antes de rodar o ensaio cego
-25/11/2026 00:00
+# congelado em 28/11/2026, antes do primeiro dia da coleta e de rodar o ensaio cego
+02/12/2026 00:00
 ```
 
 O arquivo é comitado ANTES de rodar o ensaio cego no aparelho e o `EvidenciasAv2Test`: o histórico
