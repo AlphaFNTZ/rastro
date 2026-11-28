@@ -79,12 +79,48 @@ class AgenteTest {
         val d1 = a.ciclo(p())
         assertEquals(OrigemDecisao.RECUO_TEMPO, d1.origem)
         assertTrue(d1.latenciaMs >= 45.0 && d1.latenciaMs < 1000.0)
-        // A chamada nativa não foi interrompida: o ciclo seguinte recua na hora, sem enfileirar outra.
+        // Um motor que não sabe cancelar segue ocupado: o ciclo seguinte recua na hora, sem enfileirar outra.
         val d2 = a.ciclo(p())
         assertEquals(OrigemDecisao.RECUO_OCUPADO, d2.origem); assertTrue(d2.latenciaMs < 40.0)
         trava.countDown()
         assertEquals(1L, a.estatistica.estourosDeTempo); assertEquals(1L, a.estatistica.ocupado)
         a.fechar()
+    }
+
+    @Test fun `agente - estouro de tempo cancela a inferencia e o ciclo seguinte volta a usar o modelo`() {
+        // Como o modelo local no aparelho (28/11): a primeira geração não para; o cancelamento a encerra.
+        val motor = object : Motor {
+            override val nome = "cancelavel"
+            val trava = java.util.concurrent.CountDownLatch(1)
+            @Volatile var chamadas = 0
+            @Volatile var cancelamentos = 0
+            override fun decidir(p: Percepcao): String {
+                chamadas++
+                if (chamadas == 1) { trava.await(); throw IllegalStateException("geração cancelada") }
+                return "{\"ferramenta\":\"manter_configuracao\",\"argumentos\":{\"motivo\":\"ok\"}}"
+            }
+            override fun cancelar() { cancelamentos++; trava.countDown() }
+        }
+        val a = Agente(orcamentoMs = 50)
+        a.trocarMotor(motor)
+        val d1 = a.ciclo(p())
+        assertEquals(OrigemDecisao.RECUO_TEMPO, d1.origem)
+        assertEquals(1, motor.cancelamentos)
+        Thread.sleep(100) // a inferência cancelada termina
+        val d2 = a.ciclo(p())
+        assertEquals(OrigemDecisao.MODELO, d2.origem)
+        assertEquals(0L, a.estatistica.ocupado); assertEquals(1L, a.estatistica.peloModelo)
+        a.fechar()
+    }
+
+    @Test fun `instrucao - as respostas escritas no texto do modelo passam no validador e cobrem o catalogo`() {
+        val linhas = Agente.instrucao().lines().filter { it.startsWith("{") }
+        assertEquals(Agente.respostasValidas(), linhas)
+        val chamadas = linhas.map { (ValidadorSaida.validar(it) as ValidadorSaida.Resultado.Valida).chamada }
+        assertEquals(Ferramenta.entries.toSet(), chamadas.map { it.ferramenta }.toSet())
+        assertEquals(PerfilRadio.entries.toSet(), chamadas.mapNotNull { it.perfil }.toSet())
+        // O nome que o modelo inventou no aparelho continua recusado.
+        assertTrue(ValidadorSaida.validar("{\"ferramenta\":\"define_perfil_radio\",\"argumentos\":{\"perfil\":\"ECONOMICO\"}}") is ValidadorSaida.Resultado.Invalida)
     }
 
     @Test fun `agente - excecao do motor nunca se propaga`() {

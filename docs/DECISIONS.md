@@ -438,7 +438,7 @@ pelos três integrantes antes do merge**; o campo "Decidido por" fica como propo
 - **Decidido por:** proposta; confirmar pelos três integrantes
 
 ### D-35 — Capacidade 8: o agente, o motor determinístico e o modelo substituível
-- **Data:** 19/11/2026
+- **Data:** 19/11/2026 (revisão de 28/11/2026: limite e cancelamento da inferência, respostas válidas no prompt)
 - **Decisão:** o agente é o laço `Agente.ciclo` (a cada 30 s): percebe (movimento, bateria,
   temperatura, previsão de contato, vizinhos, idade do fixo), pede uma chamada de ferramenta ao
   motor, valida e aplica. Catálogo: `definir_perfil_radio` (ECONOMICO, NORMAL, INTENSO),
@@ -448,6 +448,13 @@ pelos três integrantes antes do merge**; o campo "Decidido por" fica como propo
   estourado, exceção, saída inválida ou inferência anterior ainda rodando recuam para as regras.
   Abstenção por LIMIAR (menos de 10 observações na previsão e sensores sem leitura recente), que
   adota o perfil NORMAL. O painel AV2 desliga o modelo em execução.
+  **Revisão de 28/11 (primeiro teste no aparelho):** o modelo escreveu `define_perfil_radio`, recusado
+  pelo validador, e na resposta seguinte não parou de gerar texto: estourou os 8 s e ocupou o
+  processador por minutos (80 ciclos "ocupado" seguidos, nenhuma decisão pelo modelo). Correção: a
+  resposta do modelo tem no máximo 128 tokens (`maxOutputToken`); ao estourar o orçamento, o agente
+  chama `Motor.cancelar`, que no modelo local usa `Conversation.cancelProcess()` da LiteRT-LM 0.19.1;
+  e o texto enviado ao modelo traz as cinco respostas válidas por extenso, geradas pelo mesmo código
+  que o validador aceita. O validador continua estrito: nome fora do catálogo é recusado.
 - **Motivo:** contrato do roteiro (seções 2.1, 6.7 e Anexo A, capacidade 8); o perfil do rádio é a
   única decisão do nó que tem custo físico mensurável (energia) e benefício mensurável (encontros).
 - **Alternativas consideradas:** modelo decidindo direto, sem catálogo (sem validação possível);
@@ -459,9 +466,9 @@ pelos três integrantes antes do merge**; o campo "Decidido por" fica como propo
   nativa (roteiro, 6.4); e com uma thread só para a inferência, uma chamada ainda em andamento fica
   visível ("modelo ocupado") e o agente não empilha inferências. Custo: cerca de 40 linhas no
   `Agente` e na tabela de tarefas, que ganha a linha do agente.
-- **Consequências:** o cancelamento NÃO interrompe a inferência nativa: o laço segue pelas regras e
-  a chamada termina sozinha ("modelo ocupado" nos ciclos seguintes). A abstenção por limiar não tem
-  garantia de cobertura (o paper propõe predição conforme; não implementamos).
+- **Consequências:** estourado o orçamento, o laço segue pelas regras e cancela a inferência; um
+  motor que não saiba cancelar termina sozinho ("modelo ocupado" nos ciclos seguintes). A abstenção
+  por limiar não tem garantia de cobertura (o paper propõe predição conforme; não implementamos).
 - **Decidido por:** proposta; confirmar pelos três integrantes
 
 ### D-36 — Capacidade 9: cifra em repouso, relógio entre nós e SOS fundido

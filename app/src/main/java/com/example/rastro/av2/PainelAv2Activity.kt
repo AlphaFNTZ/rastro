@@ -206,12 +206,13 @@ class PainelAv2Activity : TelaRastroActivity() {
             appendLine("Motor em uso: ${e.motor}")
             appendLine("Modelo: ${e.modelo}")
             appendLine("Perfil pedido ${e.perfilPedido} · aplicado ${e.perfilAplicado} (busca ${pct(e.perfilAplicado.fracaoBusca)}, GNSS a cada ${e.periodoGnssS} s)")
-            e.ultimaDecisao?.let { dd ->
+            val dd = e.ultimaDecisao
+            if (dd != null) {
                 appendLine("Última decisão ${hora.format(Date(dd.tempoUtcMs))}: ${dd.origem} · ${dd.motor} · ${f0(dd.latenciaMs)} ms")
                 appendLine("Chamada: ${dd.chamada.json()}")
                 dd.motivoRecuo?.let { appendLine("Recuo: $it") }
                 dd.bruto?.let { appendLine("Saída do motor: ${it.replace('\n', ' ').take(200)}") }
-            } ?: appendLine("Nenhuma decisão ainda (ciclo de 30 s com o agente ligado).")
+            } else appendLine("Nenhuma decisão ainda (ciclo de 30 s com o agente ligado).")
             e.ultimaPercepcao?.let { appendLine("Percepção: ${it.json()}") }
             val s = e.estatistica
             append("Decisões ${s.decisoes} · pelo modelo ${s.peloModelo} · inválidas ${s.saidasInvalidas}/${s.saidasModelo}")

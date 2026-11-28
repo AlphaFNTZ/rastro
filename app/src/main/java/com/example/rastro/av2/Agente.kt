@@ -64,6 +64,8 @@ data class Chamada(val ferramenta: Ferramenta, val perfil: PerfilRadio?, val mot
 interface Motor {
     val nome: String
     fun decidir(p: Percepcao): String
+    /** Interrompe a decisão em andamento, se o motor souber; o agente chama quando o orçamento estoura. */
+    fun cancelar() {}
     fun fechar() {}
 }
 
@@ -238,8 +240,9 @@ data class EstatisticaAgente(
  * (se houver) dentro do orçamento de latência, valida a saída e, em qualquer falha (tempo, exceção,
  * saída inválida, modelo ainda ocupado), recua para o [RuleEngine]. Nunca propaga exceção.
  *
- * Limitação declarada: estourado o orçamento, o laço segue adiante, mas a inferência nativa NÃO é
- * interrompida; ela termina sozinha, ocupando processador, e até lá os ciclos recuam ("ocupado").
+ * Estourado o orçamento, o laço segue adiante e pede ao motor que cancele a inferência
+ * ([Motor.cancelar]); um motor que não sabe cancelar termina sozinho, ocupando processador, e até lá
+ * os ciclos recuam ("ocupado"). O modelo local também tem a resposta limitada em tokens.
  *
  * @param orcamentoMs prazo para o motor principal responder.
  * @param perfilSeguro perfil adotado na abstenção: NORMAL não perde contato nem esgota a bateria.
@@ -278,6 +281,7 @@ class Agente(
         if (motor != null) {
             val anterior = pendente
             if (anterior != null && !anterior.isDone) {
+                runCatching { motor.cancelar() }
                 origem = OrigemDecisao.RECUO_OCUPADO; motivo = "inferência anterior ainda em execução"; e = e.copy(ocupado = e.ocupado + 1)
             } else try {
                 val futuro = executor.submit<String> { motor.decidir(p) }
@@ -289,7 +293,9 @@ class Agente(
                     is ValidadorSaida.Resultado.Invalida -> { origem = OrigemDecisao.RECUO_INVALIDA; motivo = r.motivo; e = e.copy(saidasInvalidas = e.saidasInvalidas + 1) }
                 }
             } catch (x: TimeoutException) {
-                origem = OrigemDecisao.RECUO_TEMPO; motivo = "orçamento de $orcamentoMs ms estourado"; e = e.copy(estourosDeTempo = e.estourosDeTempo + 1)
+                runCatching { motor.cancelar() }
+                origem = OrigemDecisao.RECUO_TEMPO; motivo = "orçamento de $orcamentoMs ms estourado; inferência cancelada"
+                e = e.copy(estourosDeTempo = e.estourosDeTempo + 1)
             } catch (x: InterruptedException) {
                 Thread.currentThread().interrupt(); origem = OrigemDecisao.RECUO_EXCECAO; motivo = "interrompido"; e = e.copy(excecoes = e.excecoes + 1)
             } catch (x: Throwable) {
@@ -312,13 +318,25 @@ class Agente(
     fun fechar(fecharMotor: Boolean = true) { if (fecharMotor) trocarMotor(null) else principal = null; executor.shutdownNow() }
 
     companion object {
-        /** Instrução do modelo: o catálogo e a exigência de responder só com JSON. */
+        /**
+         * As respostas válidas escritas por extenso, geradas pelo mesmo código que o validador aceita: o
+         * modelo copia o formato e os nomes exatos em vez de inventá-los (no aparelho, em 28/11, o modelo
+         * escreveu "define_perfil_radio").
+         */
+        fun respostasValidas(): List<String> =
+            PerfilRadio.entries.map { Chamada(Ferramenta.DEFINIR_PERFIL, it, "texto curto").json() } +
+                Chamada(Ferramenta.MANTER, null, "texto curto").json() +
+                Chamada(Ferramenta.EVIDENCIA_INSUFICIENTE, null, "texto curto").json()
+
+        /** Instrução do modelo: o catálogo e as respostas válidas, uma por linha. */
         fun instrucao(): String = buildString {
             appendLine("Voce controla o radio de um no de rede mesh que precisa economizar bateria sem perder contatos.")
-            appendLine("Responda SOMENTE com um objeto JSON: {\"ferramenta\": nome, \"argumentos\": {...}}. Ferramentas:")
-            Ferramenta.entries.forEach { appendLine("- ${it.nome}: ${it.descricao} argumentos = ${it.esquema}") }
-            appendLine("ECONOMICO gasta menos e encontra menos; INTENSO encontra mais e gasta mais.")
-            append("Se os dados forem insuficientes, use declarar_evidencia_insuficiente.")
+            appendLine("Ferramentas:")
+            Ferramenta.entries.forEach { appendLine("- ${it.nome}: ${it.descricao}") }
+            appendLine("ECONOMICO gasta menos e encontra menos; NORMAL fica no meio; INTENSO encontra mais e gasta mais.")
+            appendLine("Se os dados forem insuficientes, use declarar_evidencia_insuficiente.")
+            appendLine("Responda com exatamente UMA destas linhas, a que serve ao estado, trocando \"texto curto\" pelo motivo, sem nenhum texto antes ou depois:")
+            append(respostasValidas().joinToString("\n"))
         }
         fun pergunta(p: Percepcao): String = "Estado: ${p.json()}\nJSON:"
     }
