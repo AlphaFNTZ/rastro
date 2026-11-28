@@ -2,7 +2,6 @@ package com.example.rastro
 
 import android.os.Bundle
 import android.view.View
-import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
@@ -21,7 +20,6 @@ class CustodyActivity : TelaRastroActivity() {
     private val listener: () -> Unit = { refresh() }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState); enableEdgeToEdge()
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContentView(R.layout.activity_custody); aplicarInsets(R.id.custody_root)
         findViewById<View>(R.id.custody_back).setOnClickListener { finish() }
         findViewById<SwitchMaterial>(R.id.custody_mode).setOnCheckedChangeListener { _, checked ->

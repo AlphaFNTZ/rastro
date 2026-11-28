@@ -37,7 +37,7 @@ class ChatActivityTest {
         ActivityScenario.launch(ChatActivity::class.java).use { scenario ->
             scenario.recreate()
             scenario.onActivity { activity ->
-                assertTrue(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+                assertEquals(0, activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE)
                 assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.chat_scan).visibility)
                 assertEquals(View.GONE, activity.findViewById<View>(R.id.chat_composer).visibility)
             }

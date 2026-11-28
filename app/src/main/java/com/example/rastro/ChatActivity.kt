@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.widget.*
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
@@ -41,7 +40,6 @@ class ChatActivity : TelaRastroActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContentView(R.layout.activity_chat); aplicarInsets(R.id.chat_root)
         peer = savedInstanceState?.getString("peer"); peerName = savedInstanceState?.getString("peerName").orEmpty()
         findViewById<RecyclerView>(R.id.chat_list).apply { layoutManager = LinearLayoutManager(this@ChatActivity); adapter = rows }
