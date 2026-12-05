@@ -58,10 +58,32 @@ class ConfiguracaoActivity : TelaRastroActivity() {
         offline = MapasOffline.obter(this)
         preferencias = PreferenciasMapa(this)
         val preferenciasPosicao = com.example.rastro.network.PreferenciasPosicaoMalha(this)
+        val indireto = findViewById<MaterialSwitch>(R.id.switch_posicao_indireta)
+        fun atualizarIndireto() {
+            indireto.isEnabled = preferenciasPosicao.compartilhar
+            indireto.isChecked = indireto.isEnabled && preferenciasPosicao.compartilharPorIntermediarios
+        }
         findViewById<MaterialSwitch>(R.id.switch_posicao_malha).apply {
             isChecked = preferenciasPosicao.compartilhar
             setOnCheckedChangeListener { _, checked ->
                 if (checked) preferenciasPosicao.aceitarAviso(true) else preferenciasPosicao.compartilhar = false
+                atualizarIndireto()
+            }
+        }
+        atualizarIndireto()
+        indireto.setOnClickListener {
+            if (!indireto.isChecked) {
+                preferenciasPosicao.compartilharPorIntermediarios = false
+            } else {
+                indireto.isChecked = false
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.posicao_indireta_opcao)
+                    .setMessage(R.string.posicao_indireta_aviso)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(R.string.posicao_indireta_permitir) { _, _ ->
+                        preferenciasPosicao.confirmarIntermediarios()
+                        atualizarIndireto()
+                    }.show()
             }
         }
         botao(R.id.btn_voltar) { finish() }

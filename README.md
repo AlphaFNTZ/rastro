@@ -141,5 +141,5 @@ rádio em aparelhos físicos continua necessário.
 O mapa principal mostra marcadores individuais para vizinhos diretos que
 compartilham uma posição recente. O compartilhamento vem ativado por padrão,
 com aviso antes do primeiro envio e opção para desligar em Configurações.
-O suporte a aparelhos alcançáveis por intermediários é a próxima etapa.
+O compartilhamento por intermediários também está disponível, com opção separada, ligada por padrão e com aviso antes do primeiro repasse.
 Consulte o [plano de implementação e validação](melhorias-aplicativo-04.md).

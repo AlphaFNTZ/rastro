@@ -146,6 +146,15 @@
               android:paddingBottom="12dp"
               android:text="@string/posicao_malha_descricao"
               android:textColor="?attr/colorOnSurfaceVariant"/>
+          <com.google.android.material.materialswitch.MaterialSwitch
+              android:id="@+id/switch_posicao_indireta"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:minHeight="58dp"
+              android:paddingHorizontal="16dp"
+              android:text="@string/posicao_indireta_opcao"
+              android:textColor="?attr/colorOnSurface"
+              android:textSize="15sp"/>
         </LinearLayout>
       </com.google.android.material.card.MaterialCardView>
       <TextView

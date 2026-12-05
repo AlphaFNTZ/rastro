@@ -1,6 +1,6 @@
 # Melhorias 04 — Dispositivos da malha no mapa
 
-**Status:** etapa 1 implementada para vizinhos diretos. A etapa 2 continua como proposta. A troca de posições pelo rádio em campo ainda precisa de dois aparelhos compatíveis.
+**Status:** etapas 1 e 2 implementadas. A validação física da rota de dois saltos ainda precisa de três aparelhos com a versão atual.
 
 ## Objetivo e escopo
 
@@ -16,7 +16,7 @@ A posição vem da localização informada pelo Android do próprio aparelho rem
 - No primeiro incremento, vizinhos diretos com uma versão compatível podem receber a posição sem cadastro por QR Code. Desligar a transmissão local não impede receber posições de outros participantes.
 - Ao desligar a opção, interromper o envio imediatamente e, quando houver enlace, emitir um aviso para retirar o marcador remoto. Se o aviso não chegar, o marcador some por expiração ou desconexão. O app não pode apagar dados que outro aparelho já recebeu ou copiou.
 - Manter apenas a posição mais recente de cada nó em memória. Não guardar trilha, nem incluir as posições recebidas nos CSVs da AV1/AV2, no histórico ou na fila dos portadores.
-- A segunda etapa exige uma decisão sobre quem pode ver a posição. O padrão ligado deste plano cobre o compartilhamento **direto**. Se o alcance for ampliado para toda a malha, deixar o novo público explícito antes de ampliar a transmissão. Se o público ficar restrito a contatos escolhidos, usar o fluxo de identidade e chaves do chat como base para cifrar a posição aos destinatários. Retransmissão aberta permite que os intermediários leiam as coordenadas.
+- O padrão ligado cobre o compartilhamento **direto e por intermediários**. O primeiro envio por intermediários depende do aviso sobre quem pode receber as coordenadas. A escolha de desligar é preservada. O repasse é aberto aos nós compatíveis dentro do limite de saltos. Compartilhar só com contatos escolhidos permanece uma evolução possível.
 
 ## Etapa 1 — Vizinhos diretos
 
@@ -37,7 +37,11 @@ A posição vem da localização informada pelo Android do próprio aparelho rem
 
 ## Etapa 2 — Aparelhos alcançáveis por intermediários
 
-Depois de validar a entrega direta, estender o quadro para o roteamento da malha conforme a política de visibilidade decidida acima. Preservar origem, sequência e identificação da atualização durante o repasse. Limitar saltos e taxa, deduplicar por atualização e descartar pacotes vencidos. O tempo de trânsito e a troca de rota não devem tornar uma amostra antiga recente. Definir como validar a origem e evitar que um intermediário atribua a posição a outro nó. Uma associação simples entre UUID e enlace só valida o vizinho imediato.
+Em **Configurações → Compartilhar também por intermediários**, é possível desligar a ampliação da visibilidade. O controle vem ligado e depende do compartilhamento direto estar ativo. Um aparelho pode repassar posições de terceiros sem divulgar a própria. A negociação RPL1 distingue aparelhos que conseguem repassar esse quadro; a presença, a posição direta, o SOS e o chat continuam em seus fluxos próprios.
+
+Os quadros são limitados a quatro enlaces. A origem assina posição, idade, horário, UUID e identificador da atualização com ECDSA e chave privada do Android Keystore. O receptor verifica a assinatura e mantém em memória a primeira chave aceita e a atualização mais nova por origem, com armazenamento limitado. A assinatura detecta alterações depois que a chave é conhecida. A primeira chave não tem certificação nem vínculo com os contatos do chat: um intermediário malicioso ainda pode se passar por uma origem no primeiro contato. As coordenadas são legíveis pelos intermediários.
+
+A validade de 30 s combina idade no emissor e tempo desde a emissão, com tolerância de 5 s para um relógio à frente. Depois da recepção, a idade avança pelo relógio monotônico local. Ajustes grandes de relógio podem causar descarte ou distorcer a estimativa de idade. O ponto indireto só aparece se a rota de presença estiver válida e indicar o vizinho que encaminhou aquela atualização. O desligamento tenta enviar uma retirada assinada; se ela se perder, vale a expiração. A rota direta prevalece no mapa.
 
 Exibir **Via malha** no marcador e, quando conhecido, o número de saltos. Exigir posição recente e rota válida. A presença indireta no serviço atual expira em **16 s**. Se a rota expirar antes da posição, remover o ponto indireto. Se houver enlace direto com o mesmo UUID, manter um único marcador e indicar o caminho direto. A circulação de coordenadas é efêmera e não cria mensagens ou recibos nas caixas de portadores. Se a malha se partir, nenhum aparelho da outra parte recebe atualizações até existir um caminho novamente.
 
@@ -55,6 +59,10 @@ Após os testes, registrar versões do APK, modelos, condições da coleta e lim
 - A compilação debug e a suíte JVM passaram com **223 testes**. Os quatro novos cenários cobrem atualização e expiração pela idade original, retirada e replay, negociação e supressão de reenvios, e validação do formato.
 - No **Samsung SM-A256E, Android 16**, passaram cinco testes instrumentados. O teste do mapa injetou posições controladas e verificou a aparição, a movimentação e a retirada do marcador nas camadas renderizadas. Os demais verificaram a preferência padrão e a persistência da escolha, as telas nos dois temas e a recriação do mapa.
 - Somente o Samsung estava disponível pelo ADB. A recepção de coordenadas pelo rádio Nearby, a convivência com uma versão anterior no outro aparelho e a coleta em deslocamento sem internet ainda precisam do ensaio com dois celulares.
+
+## Validação da etapa 2
+
+A suíte JVM direcionada executou 13 testes de posição e roteamento. Os cenários de dois saltos foram executados também em cada aparelho físico conectado, com enlaces simulados, para verificar repasse A → B → C, expiração, retirada, preferência pelo caminho direto e rejeição de pacotes adulterados ou vencidos. A abertura de enlaces Nearby foi observada nos dois aparelhos atualizados. A prova de transmissão de posição por rádio com três aparelhos atualizados permanece pendente, pois o terceiro estava com a versão anterior.
 
 ## Referências no projeto
 

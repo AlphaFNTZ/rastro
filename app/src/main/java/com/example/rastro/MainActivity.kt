@@ -137,7 +137,9 @@ class MainActivity : TelaRastroActivity() {
         findViewById<TextView>(R.id.status).text = if (estado.ativo) {
             estado.status + "\n" + estado.aquisicao.linhaCurta(android.os.SystemClock.elapsedRealtime()) +
                 (if (estado.buscaNearbyPausada) "\n" + getString(R.string.busca_nearby_pausada) else "") +
-                (if (estado.compartilhamentoPosicaoAtivo) "\n" + getString(R.string.posicao_malha_status) else "") +
+                (if (estado.compartilhamentoPosicaoAtivo) "\n" + getString(
+                    if (estado.compartilhamentoPorIntermediarios) R.string.posicao_indireta_status else R.string.posicao_malha_status
+                ) else "") +
                 (if (estado.sos != "Nenhum SOS enviado") "\n${estado.sos}" else "")
         } else getString(R.string.status_idle)
         findViewById<View>(R.id.fab_minha_localizacao).isEnabled = estado.posicaoLocal != null
@@ -193,13 +195,32 @@ class MainActivity : TelaRastroActivity() {
     }
 
     private fun avisarPosicaoSeNecessario(depois: () -> Unit = {}) {
-        if (preferenciasPosicao.avisoVisto || !preferenciasPosicao.compartilhar) { depois(); return }
+        val avisarIntermediarios = preferenciasPosicao.compartilharPorIntermediarios &&
+            !preferenciasPosicao.avisoIntermediariosVisto
+        if (!preferenciasPosicao.compartilhar || preferenciasPosicao.avisoVisto && !avisarIntermediarios) {
+            depois()
+            return
+        }
         if (avisoPosicao?.isShowing == true) return
         avisoPosicao = RastroDialogBuilder(this)
             .setTitle(R.string.posicao_malha_opcao)
-            .setMessage(R.string.posicao_malha_aviso)
-            .setPositiveButton(R.string.posicao_malha_continuar) { _, _ -> preferenciasPosicao.aceitarAviso(true); depois() }
-            .setNegativeButton(R.string.posicao_malha_sem_compartilhar) { _, _ -> preferenciasPosicao.aceitarAviso(false); depois() }
+            .setMessage(if (avisarIntermediarios) R.string.posicao_indireta_aviso_padrao else R.string.posicao_malha_aviso)
+            .setPositiveButton(R.string.posicao_malha_continuar) { _, _ ->
+                preferenciasPosicao.aceitarAviso(true)
+                if (avisarIntermediarios) preferenciasPosicao.confirmarIntermediarios()
+                depois()
+            }
+            .setNegativeButton(R.string.posicao_malha_sem_compartilhar) { _, _ ->
+                preferenciasPosicao.aceitarAviso(false)
+                depois()
+            }
+            .apply {
+                if (avisarIntermediarios) setNeutralButton(R.string.posicao_somente_direta) { _, _ ->
+                    preferenciasPosicao.compartilharPorIntermediarios = false
+                    preferenciasPosicao.aceitarAviso(true)
+                    depois()
+                }
+            }
             .show()
     }
 

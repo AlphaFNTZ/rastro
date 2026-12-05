@@ -189,9 +189,9 @@ class MapaRastro(private val activity: AppCompatActivity, host: FrameLayout, sav
             val iniciais = identidade.nome.split(' ').mapNotNull { palavra ->
                 palavra.firstOrNull(Char::isLetterOrDigit)?.uppercaseChar()
             }.take(2).joinToString("").ifEmpty { identidade.id.take(2).uppercase() }
-            val imagem = "vizinho-${identidade.id}-$iniciais"
+            val imagem = "vizinho-${identidade.id}-$iniciais-${vizinho.saltos > 1}"
             imagensAtivas.add(imagem)
-            if (iconesVizinhos.add(imagem)) style.addImage(imagem, iconeVizinho(identidade.id, iniciais))
+            if (iconesVizinhos.add(imagem)) style.addImage(imagem, iconeVizinho(identidade.id, iniciais, vizinho.saltos > 1))
             Feature.fromGeometry(Point.fromLngLat(vizinho.longitude, vizinho.latitude), null, identidade.id).apply {
                 addStringProperty("no", identidade.id)
                 addStringProperty("icone", imagem)
@@ -203,7 +203,7 @@ class MapaRastro(private val activity: AppCompatActivity, host: FrameLayout, sav
         posicoesDesenhadas = vizinhos
     }
 
-    private fun iconeVizinho(id: String, iniciais: String): Bitmap {
+    private fun iconeVizinho(id: String, iniciais: String, indireto: Boolean): Bitmap {
         val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -211,7 +211,8 @@ class MapaRastro(private val activity: AppCompatActivity, host: FrameLayout, sav
         canvas.drawCircle(16f, 16f, 15f, paint)
         val cores = listOf("#005C83", "#006452", "#542E91", "#824620", "#822656", "#42581F", "#324BA3")
         paint.color = Color.parseColor(cores[Math.floorMod(id.hashCode(), cores.size)])
-        canvas.drawCircle(16f, 16f, 13f, paint)
+        if (indireto) canvas.drawRoundRect(4f, 4f, 28f, 28f, 6f, 6f, paint)
+        else canvas.drawCircle(16f, 16f, 13f, paint)
         paint.color = Color.WHITE
         paint.typeface = Typeface.DEFAULT_BOLD
         paint.textAlign = Paint.Align.CENTER
@@ -225,7 +226,8 @@ class MapaRastro(private val activity: AppCompatActivity, host: FrameLayout, sav
         val idade = atual.idadeMs(SystemClock.elapsedRealtime())
         if (idade >= VALIDADE_POSICAO_MS) return
         val mensagem = buildString {
-            append(activity.getString(R.string.posicao_malha_detalhes, idade / 1000))
+            if (atual.saltos > 1) append(activity.getString(R.string.posicao_indireta_detalhes, atual.saltos, idade / 1000))
+            else append(activity.getString(R.string.posicao_malha_detalhes, idade / 1000))
             atual.precisaoMetros?.let { append("\n"); append(activity.getString(R.string.posicao_malha_precisao, it)) }
         }
         detalhesVizinho = RastroDialogBuilder(activity).setTitle(atual.identidade.rotulo)

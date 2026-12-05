@@ -28,6 +28,9 @@ import com.example.rastro.av1.ResumoAquisicao
 import com.example.rastro.network.AmostraMalha
 import com.example.rastro.network.PosicaoVizinho
 import com.example.rastro.network.PosicoesDiretas
+import com.example.rastro.network.PosicoesPorMalha
+import com.example.rastro.network.QuadroPosicaoMalha
+import com.example.rastro.network.ChavePosicaoMalha
 import com.example.rastro.network.PreferenciasPosicaoMalha
 import com.example.rastro.network.VALIDADE_POSICAO_MS
 import com.example.rastro.network.MeshRouter
@@ -69,7 +72,8 @@ data class EstadoRastro(
     val aquisicao: ResumoAquisicao = ResumoAquisicao(),
     val posicoesVizinhos: List<PosicaoVizinho> = emptyList(),
     val compartilhamentoPosicaoAtivo: Boolean = false,
-    val buscaNearbyPausada: Boolean = false
+    val buscaNearbyPausada: Boolean = false,
+    val compartilhamentoPorIntermediarios: Boolean = false
 ) {
     val quantidadeConectados: Int get() = vizinhos.count { it.estado == EstadoVizinho.CONECTADO }
 }
@@ -115,9 +119,12 @@ class RastroService : Service(), NearbyTransport.Eventos {
     private lateinit var transporte: NearbyTransport
     private lateinit var preferenciasPosicao: PreferenciasPosicaoMalha
     private lateinit var posicoesDiretas: PosicoesDiretas
+    private lateinit var posicoesPorMalha: PosicoesPorMalha
+    private val chavePosicaoMalha by lazy { ChavePosicaoMalha.abrir() }
     private val expirarPosicoes = object : Runnable {
         override fun run() {
             if (!estado.ativo) return
+            expirarRotas()
             atualizarPosicoesVizinhos()
             main.postDelayed(this, 1_000L)
         }
@@ -125,6 +132,7 @@ class RastroService : Service(), NearbyTransport.Eventos {
     private val observarCompartilhamento = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         if (estado.ativo) {
             if (!podeCompartilharPosicao()) posicoesDiretas.retirar()
+            if (!podeCompartilharViaMalha()) posicoesPorMalha.retirar(System.currentTimeMillis())
             publicar(estado)
         }
     }
@@ -145,9 +153,9 @@ class RastroService : Service(), NearbyTransport.Eventos {
             val t0 = SystemClock.elapsedRealtimeNanos()
             router.originar(Mensagem.presenca(noLocal, nomeLocal))
             chat.tick()
-            expirarRotas()
             atualizarIdadePosicao()
             posicoesDiretas.renegociar()
+            posicoesPorMalha.atualizarVizinhos(estado.vizinhos, posicoesDiretas.endpointsCompativeis())
             atualizarCompartilhamento()
             main.postDelayed(this, INTERVALO_PRESENCA_MS)
             av2.medidorPresenca.registrar(t0, SystemClock.elapsedRealtimeNanos())
@@ -219,6 +227,7 @@ class RastroService : Service(), NearbyTransport.Eventos {
         imu = ImuSensorSource(this, buffer, av2.medidorImu)
         transporte = NearbyTransport(this, noLocal, nomeLocal, this)
         posicoesDiretas = PosicoesDiretas(noLocal, transporte::enviarDireto)
+        posicoesPorMalha = PosicoesPorMalha(noLocal, transporte::enviarDireto) { chavePosicaoMalha }
         preferenciasPosicao = PreferenciasPosicaoMalha(this)
         preferenciasPosicao.observar(observarCompartilhamento)
         router = MeshRouter(noLocal, transporte::enviar, ::entregarLocalmente, capacidadeHistorico = 2048, nomeLocal = { nomeLocal },
@@ -424,7 +433,8 @@ class RastroService : Service(), NearbyTransport.Eventos {
         val idsDiretos = vizinhos.filter { it.estado == EstadoVizinho.CONECTADO }.map { it.identidade.id }.toSet()
         rotasIndiretas.entries.removeAll { (id, rota) -> id in idsDiretos || rota.via.id !in idsDiretos }
         posicoesDiretas.atualizarVizinhos(if (estado.ativo) vizinhos else emptyList())
-        publicar(estado.copy(vizinhos = vizinhos, posicoesVizinhos = posicoesDiretas.posicoes(SystemClock.elapsedRealtime()),
+        posicoesPorMalha.atualizarVizinhos(if (estado.ativo) vizinhos else emptyList(), posicoesDiretas.endpointsCompativeis())
+        publicar(estado.copy(vizinhos = vizinhos, posicoesVizinhos = posicoesVisiveis(),
             rotasIndiretas = rotasIndiretas.values.sortedBy { it.identidade.nome }, status = when {
             conectados > 0 -> "Malha ativa com $conectados conectado(s)"
             vizinhos.isNotEmpty() -> "${vizinhos.size} aparelho(s) encontrado(s); conectando"
@@ -435,6 +445,9 @@ class RastroService : Service(), NearbyTransport.Eventos {
     private fun podeCompartilharPosicao(): Boolean =
         preferenciasPosicao.avisoVisto && preferenciasPosicao.compartilhar && localizacaoPermitida()
 
+    private fun podeCompartilharViaMalha() = podeCompartilharPosicao() &&
+        preferenciasPosicao.compartilharPorIntermediarios && preferenciasPosicao.avisoIntermediariosVisto
+
     private fun atualizarCompartilhamento() {
         val leitura = estado.posicaoLocal
         val agora = SystemClock.elapsedRealtime()
@@ -442,21 +455,34 @@ class RastroService : Service(), NearbyTransport.Eventos {
             leitura == null || ultimaLeituraComPermissaoPrecisa && !precisaPermitida() ||
             leitura.idade(agora) >= VALIDADE_POSICAO_MS) {
             posicoesDiretas.retirar()
+            posicoesPorMalha.retirar(System.currentTimeMillis())
             return
         }
         val posicao = leitura.posicao
-        posicoesDiretas.publicar(leitura.tempoMonotonicoMs,
-            AmostraMalha(posicao.latitude, posicao.longitude, posicao.precisaoMetros, leitura.idade(agora)))
+        val amostra = AmostraMalha(posicao.latitude, posicao.longitude, posicao.precisaoMetros, leitura.idade(agora))
+        posicoesDiretas.publicar(leitura.tempoMonotonicoMs, amostra)
+        if (podeCompartilharViaMalha()) posicoesPorMalha.publicar(leitura.tempoMonotonicoMs, amostra, System.currentTimeMillis())
     }
 
     private fun atualizarPosicoesVizinhos() {
-        val posicoes = posicoesDiretas.posicoes(SystemClock.elapsedRealtime())
+        val posicoes = posicoesVisiveis()
         if (estado.posicoesVizinhos != posicoes) publicar(estado.copy(posicoesVizinhos = posicoes))
+    }
+
+    private fun posicoesVisiveis(): List<PosicaoVizinho> {
+        val agora = SystemClock.elapsedRealtime()
+        return posicoesDiretas.posicoes(agora) + posicoesPorMalha.posicoes(rotasIndiretas.values, agora, VALIDADE_ROTA_MS)
     }
 
     override fun posicaoRecebida(endpointId: String, bytes: ByteArray) {
         if (!estado.ativo) return
-        posicoesDiretas.receber(endpointId, bytes, SystemClock.elapsedRealtime())
+        val agora = SystemClock.elapsedRealtime()
+        if (QuadroPosicaoMalha.reconhece(bytes)) {
+            posicoesPorMalha.receber(endpointId, bytes, System.currentTimeMillis(), agora)
+        } else {
+            posicoesDiretas.receber(endpointId, bytes, agora)
+            posicoesPorMalha.atualizarVizinhos(estado.vizinhos, posicoesDiretas.endpointsCompativeis())
+        }
         atualizarPosicoesVizinhos()
     }
 
@@ -532,8 +558,10 @@ class RastroService : Service(), NearbyTransport.Eventos {
         gnssAtivo = false
         intervaloGnssMs = ConfiguracaoLocalizacao.INTERVALO_MS
         chat.detach()
+        posicoesPorMalha.retirar(System.currentTimeMillis())
         transporte.close()
         posicoesDiretas.limpar()
+        posicoesPorMalha.limpar()
         pendentes.clear()
         rotasIndiretas.clear()
         anunciosPresencaAtivos = false
@@ -563,7 +591,8 @@ class RastroService : Service(), NearbyTransport.Eventos {
 
     private fun publicar(novo: EstadoRastro) {
         estado = novo.copy(eventos = historico.eventos, aquisicao = gravador.resumo,
-            compartilhamentoPosicaoAtivo = novo.ativo && podeCompartilharPosicao())
+            compartilhamentoPosicaoAtivo = novo.ativo && podeCompartilharPosicao(),
+            compartilhamentoPorIntermediarios = novo.ativo && podeCompartilharViaMalha())
         observadores.toList().forEach { it.atualizado(estado) }
         atualizarNotificacao()
     }

@@ -70,6 +70,12 @@ class NearbyTransport(
     private val payloadCallback = object : PayloadCallback() {
         override fun onPayloadReceived(endpointId: String, payload: Payload) {
             val bytes = payload.asBytes() ?: return
+            if (QuadroPosicaoMalha.reconhece(bytes)) {
+                if (bytes.size <= QuadroPosicaoMalha.MAX_BYTES) main.post {
+                    if (ativo && vizinhos[endpointId]?.estado == EstadoVizinho.CONECTADO) eventos.posicaoRecebida(endpointId, bytes)
+                }
+                return
+            }
             if (QuadroPosicao.reconhece(bytes)) {
                 if (bytes.size <= QuadroPosicao.MAX_BYTES) main.post {
                     if (ativo && vizinhos[endpointId]?.estado == EstadoVizinho.CONECTADO) eventos.posicaoRecebida(endpointId, bytes)

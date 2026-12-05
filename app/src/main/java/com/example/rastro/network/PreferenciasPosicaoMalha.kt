@@ -8,6 +8,17 @@ internal class PreferenciasPosicaoMalha(context: Context) {
         get() = prefs.getBoolean("compartilhar", true)
         set(valor) { prefs.edit().putBoolean("compartilhar", valor).apply() }
 
+    var compartilharPorIntermediarios: Boolean
+        get() = prefs.getBoolean("compartilhar-intermediarios", true)
+        set(valor) { prefs.edit().putBoolean("compartilhar-intermediarios", valor).apply() }
+
+    val avisoIntermediariosVisto: Boolean get() = prefs.getBoolean("aviso-intermediarios-visto", false)
+
+    fun confirmarIntermediarios() {
+        prefs.edit().putBoolean("aviso-intermediarios-visto", true)
+            .putBoolean("compartilhar-intermediarios", true).apply()
+    }
+
     val avisoVisto: Boolean get() = prefs.getBoolean("aviso-visto-v1", false)
 
     fun observar(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener) =

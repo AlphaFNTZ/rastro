@@ -9,4 +9,11 @@
     <string name="posicao_malha_detalhes">Conectado diretamente · atualizado há %1$d s</string>
     <string name="posicao_malha_precisao">Precisão horizontal: %1$.0f m</string>
     <string name="busca_nearby_pausada">Busca por novos aparelhos pausada pelo perfil de rádio</string>
+    <string name="posicao_indireta_aviso_padrao">O compartilhamento com vizinhos diretos e por intermediários vem ligado. Enquanto o Rastro estiver ativo, aparelhos fora dos seus contatos podem receber sua posição, e os intermediários podem ler as coordenadas. Você pode mudar isso em Configurações.</string>
+    <string name="posicao_somente_direta">Só vizinhos diretos</string>
+    <string name="posicao_indireta_opcao">Compartilhar também por intermediários</string>
+    <string name="posicao_indireta_aviso">Sua posição poderá chegar a aparelhos sem conexão direta com você, incluindo pessoas fora dos seus contatos. Os intermediários também podem ler as coordenadas. Quer ativar esse compartilhamento?</string>
+    <string name="posicao_indireta_permitir">Compartilhar por intermediários</string>
+    <string name="posicao_indireta_status">Posição compartilhada também por intermediários</string>
+    <string name="posicao_indireta_detalhes">Via malha · %1$d saltos · atualizado há %2$d s</string>
 </resources>

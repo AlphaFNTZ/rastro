@@ -71,6 +71,12 @@ class PosicaoMalhaDeviceTest {
         try {
             assertTrue(PreferenciasPosicaoMalha(context).compartilhar)
             assertFalse(PreferenciasPosicaoMalha(context).avisoVisto)
+            assertTrue(PreferenciasPosicaoMalha(context).compartilharPorIntermediarios)
+            assertFalse(PreferenciasPosicaoMalha(context).avisoIntermediariosVisto)
+            PreferenciasPosicaoMalha(context).confirmarIntermediarios()
+            assertTrue(PreferenciasPosicaoMalha(context).avisoIntermediariosVisto)
+            PreferenciasPosicaoMalha(context).compartilharPorIntermediarios = false
+            assertFalse(PreferenciasPosicaoMalha(context).compartilharPorIntermediarios)
             PreferenciasPosicaoMalha(context).aceitarAviso(false)
             assertFalse(PreferenciasPosicaoMalha(context).compartilhar)
             assertTrue(PreferenciasPosicaoMalha(context).avisoVisto)

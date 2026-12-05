@@ -66,7 +66,7 @@ internal sealed interface QuadroPosicao {
 
 data class PosicaoVizinho(
     val identidade: IdentidadeNo, val latitude: Double, val longitude: Double, val precisaoMetros: Double?,
-    val idadeNoRecebimentoMs: Long, val recebidaEmMs: Long
+    val idadeNoRecebimentoMs: Long, val recebidaEmMs: Long, val saltos: Int = 1
 ) {
     fun idadeMs(agoraMs: Long) = idadeNoRecebimentoMs + (agoraMs - recebidaEmMs).coerceAtLeast(0)
 }
@@ -120,6 +120,8 @@ internal class PosicoesDiretas(
             }
         }
     }
+
+    fun endpointsCompativeis(): Set<String> = enlaces.filterValues { it.sessaoRemota != null }.keys
 
     fun renegociar() {
         for ((endpoint, enlace) in enlaces) {
