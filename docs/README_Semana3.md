@@ -1,3 +1,5 @@
+> A recuperação de enlaces foi atualizada. Consulte [recuperação automática do Nearby](RECUPERACAO_NEARBY.md) para os prazos, perfis e resultados em aparelhos físicos.
+
 # Semana 3 — Nearby, malha multi-hop e serviço em primeiro plano
 
 ## O que mudou

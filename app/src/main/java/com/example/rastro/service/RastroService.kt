@@ -68,7 +68,8 @@ data class EstadoRastro(
     val ultimoSos: SosRecebido? = null,
     val aquisicao: ResumoAquisicao = ResumoAquisicao(),
     val posicoesVizinhos: List<PosicaoVizinho> = emptyList(),
-    val compartilhamentoPosicaoAtivo: Boolean = false
+    val compartilhamentoPosicaoAtivo: Boolean = false,
+    val buscaNearbyPausada: Boolean = false
 ) {
     val quantidadeConectados: Int get() = vizinhos.count { it.estado == EstadoVizinho.CONECTADO }
 }
@@ -403,6 +404,10 @@ class RastroService : Service(), NearbyTransport.Eventos {
         publicar(estado.copy(status = "$texto • ${estado.quantidadeConectados} conectado(s)"))
     }
 
+    override fun buscaPausada(pausada: Boolean) {
+        if (estado.ativo && estado.buscaNearbyPausada != pausada) publicar(estado.copy(buscaNearbyPausada = pausada))
+    }
+
     override fun vizinhosAlterados(vizinhos: List<Vizinho>) {
         chat.connections(vizinhos.filter { it.estado == EstadoVizinho.CONECTADO }.map { it.endpointId }.toSet())
         val anteriores = estado.vizinhos.associateBy { it.identidade.id }
@@ -534,7 +539,7 @@ class RastroService : Service(), NearbyTransport.Eventos {
         anunciosPresencaAtivos = false
         main.removeCallbacksAndMessages(null)
         registrar("Monitoramento encerrado")
-        publicar(estado.copy(ativo = false, posicoesVizinhos = emptyList(), vizinhos = emptyList(), rotasIndiretas = emptyList(), status = "Serviço parado", gnss = "Leitura GNSS parada",
+        publicar(estado.copy(ativo = false, buscaNearbyPausada = false, posicoesVizinhos = emptyList(), vizinhos = emptyList(), rotasIndiretas = emptyList(), status = "Serviço parado", gnss = "Leitura GNSS parada",
             estadoLocalizacao = if (estado.posicaoLocal == null) EstadoLocalizacao.INDISPONIVEL else EstadoLocalizacao.ANTIGA,
             localizacaoStatus = "Aquisição parada; posição mantida apenas como histórica"))
         stopForeground(STOP_FOREGROUND_REMOVE)

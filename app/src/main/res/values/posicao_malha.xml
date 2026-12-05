@@ -8,4 +8,5 @@
     <string name="posicao_malha_status">Posição compartilhada com vizinhos diretos</string>
     <string name="posicao_malha_detalhes">Conectado diretamente · atualizado há %1$d s</string>
     <string name="posicao_malha_precisao">Precisão horizontal: %1$.0f m</string>
+    <string name="busca_nearby_pausada">Busca por novos aparelhos pausada pelo perfil de rádio</string>
 </resources>

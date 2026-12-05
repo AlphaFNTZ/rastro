@@ -136,6 +136,7 @@ class MainActivity : TelaRastroActivity() {
         findViewById<View>(R.id.btn_enviar_sos).isEnabled = estado.ativo && estado.quantidadeConectados > 0
         findViewById<TextView>(R.id.status).text = if (estado.ativo) {
             estado.status + "\n" + estado.aquisicao.linhaCurta(android.os.SystemClock.elapsedRealtime()) +
+                (if (estado.buscaNearbyPausada) "\n" + getString(R.string.busca_nearby_pausada) else "") +
                 (if (estado.compartilhamentoPosicaoAtivo) "\n" + getString(R.string.posicao_malha_status) else "") +
                 (if (estado.sos != "Nenhum SOS enviado") "\n${estado.sos}" else "")
         } else getString(R.string.status_idle)

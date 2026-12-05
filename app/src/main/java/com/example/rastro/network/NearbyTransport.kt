@@ -4,6 +4,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.nearby.Nearby
 import com.google.android.gms.nearby.connection.AdvertisingOptions
 import com.google.android.gms.nearby.connection.BandwidthInfo
@@ -30,6 +33,7 @@ class NearbyTransport(
 ) : AutoCloseable {
     interface Eventos {
         fun status(texto: String)
+        fun buscaPausada(pausada: Boolean) {}
         fun vizinhosAlterados(vizinhos: List<Vizinho>)
         fun recebida(endpointId: String, mensagem: Mensagem)
         fun chatRecebido(endpointId: String, bytes: ByteArray) {}
@@ -47,17 +51,20 @@ class NearbyTransport(
     private var buscaLigadaS = 60
     private var buscaCicloS = 60
     private var descobrindo = false
-    private val alternarBusca = object : Runnable {
-        override fun run() {
-            if (!ativo || buscaLigadaS >= buscaCicloS) return
-            if (descobrindo) {
-                client.stopDiscovery(); descobrindo = false
-                main.postDelayed(this, (buscaCicloS - buscaLigadaS) * 1000L)
-            } else {
-                iniciarDescoberta()
-                main.postDelayed(this, buscaLigadaS * 1000L)
-            }
-        }
+    private var janelaBuscaAberta = false
+    private var geracao = 0L
+    private var geracaoBusca = 0L
+    private var inicioJanelaMs = 0L
+    private val vistos = mutableMapOf<String, IdentidadeNo>()
+    private val tentativas = mutableMapOf<String, Tentativa>()
+    private val tarefasDeConexao = mutableMapOf<String, Runnable>()
+    private val falhasPorEndpoint = mutableMapOf<String, Int>()
+    private class Tentativa(val inicioMs: Long, val identidade: IdentidadeNo)
+
+    private val recuperarAnuncio = Runnable { iniciarAnuncio() }
+    private val recuperarBusca = Runnable { iniciarDescoberta() }
+    private val alternarBusca = Runnable {
+        if (ativo && buscaLigadaS < buscaCicloS) definirJanelaBusca(!janelaBuscaAberta)
     }
 
     private val payloadCallback = object : PayloadCallback() {
@@ -92,67 +99,105 @@ class NearbyTransport(
         }
     }
 
-    private val conexoes = object : ConnectionLifecycleCallback() {
-        override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
+    private fun conexoes(sessao: Long, solicitada: Tentativa? = null) = object : ConnectionLifecycleCallback() {
+        private fun valida(endpoint: String) = ativo && sessao == geracao &&
+            (solicitada == null || tentativas[endpoint] === solicitada || conexoesAtivas[endpoint] === solicitada)
+
+        override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) = naThreadPrincipal {
+            if (!valida(endpointId)) return@naThreadPrincipal
             val identidade = AnuncioNo.decodificar(info.endpointName)
-            if (identidade == null) {
+            if (identidade == null || identidade.id == noLocal ||
+                (solicitada != null && identidade.id != solicitada.identidade.id) ||
+                vizinhos.any { (id, v) -> id != endpointId && v.identidade.id == identidade.id && v.estado == EstadoVizinho.CONECTADO }) {
                 client.rejectConnection(endpointId)
-                publicarStatus("Conexão rejeitada: anúncio Rastro inválido")
-                return
+                return@naThreadPrincipal
             }
-            atualizar(endpointId, identidade, EstadoVizinho.CONECTANDO)
-            // Protótipo acadêmico: o nome/UUID declarado não é autenticado.
+            if (endpointId in conexoesAtivas) return@naThreadPrincipal
+            val tentativa = tentativas[endpointId] ?: iniciarTentativa(endpointId, identidade)
             client.acceptConnection(endpointId, payloadCallback)
-                .addOnFailureListener { falha(endpointId, "aceitar conexão", it) }
+                .addOnFailureListener { erro -> falharTentativa(endpointId, tentativa, "aceitar conexão", erro) }
         }
 
-        override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
-            val atual = vizinhos[endpointId]
-            if (result.status.statusCode == ConnectionsStatusCodes.STATUS_OK && atual != null) {
-                atualizar(endpointId, atual.identidade, EstadoVizinho.CONECTADO)
-                publicarStatus("Conectado automaticamente a ${atual.identidade.rotulo}")
-            } else {
-                vizinhos.remove(endpointId)
-                publicarVizinhos()
-                publicarStatus("Conexão Nearby recusada/encerrada (${result.status.statusCode})")
+        override fun onConnectionResult(endpointId: String, result: ConnectionResolution) = naThreadPrincipal {
+            if (!valida(endpointId)) return@naThreadPrincipal
+            val tentativa = tentativas[endpointId] ?: return@naThreadPrincipal
+            if (result.status.statusCode != ConnectionsStatusCodes.STATUS_OK) {
+                falharTentativa(endpointId, tentativa, "conectar", ApiException(result.status))
+                return@naThreadPrincipal
+            }
+            tentativas.remove(endpointId)
+            cancelarTarefa(endpointId)
+            falhasPorEndpoint.remove(endpointId)
+            if (vizinhos.any { (id, v) -> id != endpointId && v.identidade.id == tentativa.identidade.id &&
+                    v.estado == EstadoVizinho.CONECTADO }) {
+                client.disconnectFromEndpoint(endpointId)
+                removerVizinho(endpointId)
+                return@naThreadPrincipal
+            }
+            conexoesAtivas[endpointId] = tentativa
+            atualizar(endpointId, tentativa.identidade, EstadoVizinho.CONECTADO)
+            Log.i(TAG, "Conectado endpoint=$endpointId tempoTentativaMs=${SystemClock.elapsedRealtime() - tentativa.inicioMs}")
+        }
+
+        override fun onDisconnected(endpointId: String) = naThreadPrincipal {
+            if (!valida(endpointId)) return@naThreadPrincipal
+            tentativas[endpointId]?.let {
+                falharTentativa(endpointId, it, "manter conexão")
+                return@naThreadPrincipal
+            }
+            val anterior = conexoesAtivas.remove(endpointId) ?: return@naThreadPrincipal
+            removerVizinho(endpointId)
+            Log.i(TAG, "Desconectado endpoint=$endpointId")
+            if (janelaBuscaAberta) {
+                // Um reencontro pode anunciar o mesmo nó com outro endpoint Nearby.
+                val candidato = vistos.entries.lastOrNull { it.value.id == anterior.identidade.id && it.key != endpointId }
+                    ?: vistos.entries.firstOrNull { it.key == endpointId }
+                candidato?.let { (id, identidade) ->
+                    if (id !in tentativas && id !in conexoesAtivas) atualizar(id, identidade, EstadoVizinho.DESCOBERTO)
+                    programarConexao(id, atrasoInicial(id))
+                }
             }
         }
 
-        override fun onDisconnected(endpointId: String) {
-            val nome = vizinhos.remove(endpointId)?.identidade?.rotulo ?: endpointId.take(8)
-            publicarVizinhos()
-            publicarStatus("$nome desconectado; descoberta continua ativa")
-        }
-
-        override fun onBandwidthChanged(endpointId: String, bandwidthInfo: BandwidthInfo) {
-            val atual = vizinhos[endpointId] ?: return
+        override fun onBandwidthChanged(endpointId: String, bandwidthInfo: BandwidthInfo) = naThreadPrincipal {
+            if (!valida(endpointId)) return@naThreadPrincipal
+            val atual = vizinhos[endpointId] ?: return@naThreadPrincipal
             val qualidade = when (bandwidthInfo.quality) {
                 BandwidthInfo.Quality.LOW -> QualidadeEnlace.BAIXA
                 BandwidthInfo.Quality.MEDIUM -> QualidadeEnlace.MEDIA
                 BandwidthInfo.Quality.HIGH -> QualidadeEnlace.ALTA
                 else -> QualidadeEnlace.DESCONHECIDA
             }
-            vizinhos[endpointId] = atual.copy(qualidade = qualidade)
-            publicarVizinhos()
+            if (atual.qualidade != qualidade) {
+                vizinhos[endpointId] = atual.copy(qualidade = qualidade)
+                publicarVizinhos()
+            }
         }
     }
 
-    private val descoberta = object : EndpointDiscoveryCallback() {
-        override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
-            val identidade = AnuncioNo.decodificar(info.endpointName) ?: return
-            val atual = vizinhos[endpointId]
-            if (atual?.estado == EstadoVizinho.CONECTADO || atual?.estado == EstadoVizinho.CONECTANDO) return
+    private val conexoesAtivas = mutableMapOf<String, Tentativa>()
+
+    private fun descoberta(sessao: Long, busca: Long) = object : EndpointDiscoveryCallback() {
+        private fun valida() = ativo && sessao == geracao && busca == geracaoBusca && janelaBuscaAberta
+
+        override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) = naThreadPrincipal {
+            if (!valida()) return@naThreadPrincipal
+            val identidade = AnuncioNo.decodificar(info.endpointName) ?: return@naThreadPrincipal
+            if (identidade.id == noLocal) return@naThreadPrincipal
+            vistos[endpointId] = identidade
+            if (endpointId in conexoesAtivas || endpointId in tentativas || endpointId in tarefasDeConexao) return@naThreadPrincipal
+            Log.i(TAG, "Descoberto endpoint=$endpointId")
             atualizar(endpointId, identidade, EstadoVizinho.DESCOBERTO)
-            if (noLocal >= identidade.id) return
-            atualizar(endpointId, identidade, EstadoVizinho.CONECTANDO)
-            client.requestConnection(anuncioLocal, endpointId, conexoes)
-                .addOnFailureListener { falha(endpointId, "solicitar conexão", it) }
+            programarConexao(endpointId, atrasoInicial(endpointId))
         }
 
-        override fun onEndpointLost(endpointId: String) {
-            if (vizinhos[endpointId]?.estado != EstadoVizinho.CONECTADO) {
-                vizinhos.remove(endpointId)
-                publicarVizinhos()
+        override fun onEndpointLost(endpointId: String) = naThreadPrincipal {
+            if (!valida()) return@naThreadPrincipal
+            vistos.remove(endpointId)
+            falhasPorEndpoint.remove(endpointId)
+            if (endpointId !in conexoesAtivas && endpointId !in tentativas) {
+                cancelarTarefa(endpointId)
+                removerVizinho(endpointId)
             }
         }
     }
@@ -160,37 +205,148 @@ class NearbyTransport(
     fun iniciar() {
         if (ativo) return
         ativo = true
-        val advertising = AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()
-        client.startAdvertising(anuncioLocal, SERVICE_ID, conexoes, advertising)
-            .addOnSuccessListener { publicarStatus("Rastro visível para aparelhos próximos") }
-            .addOnFailureListener { publicarStatus("Falha ao anunciar: ${it.message ?: it.javaClass.simpleName}") }
-        iniciarDescoberta(anunciar = true)
-        if (buscaLigadaS < buscaCicloS) main.postDelayed(alternarBusca, buscaLigadaS * 1000L)
+        geracao++
+        iniciarAnuncio()
+        definirJanelaBusca(true)
     }
 
-    private fun iniciarDescoberta(anunciar: Boolean = false) {
-        if (descobrindo) return
+    private fun iniciarAnuncio() {
+        if (!ativo) return
+        val sessao = geracao
+        val advertising = AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()
+        client.startAdvertising(anuncioLocal, SERVICE_ID, conexoes(sessao), advertising)
+            .addOnFailureListener { erro ->
+                if (ativo && sessao == geracao) {
+                    publicarStatus("Falha ao anunciar; tentando novamente")
+                    if (jaAtivo(erro, ConnectionsStatusCodes.STATUS_ALREADY_ADVERTISING)) client.stopAdvertising()
+                    main.postDelayed(recuperarAnuncio, 3_000L)
+                    Log.w(TAG, "Falha no anúncio: ${codigo(erro)}")
+                }
+            }
+    }
+
+    private fun iniciarDescoberta() {
+        if (!ativo || !janelaBuscaAberta || descobrindo) return
+        val sessao = geracao
+        val busca = ++geracaoBusca
         descobrindo = true
         val discovery = DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()
-        client.startDiscovery(SERVICE_ID, descoberta, discovery)
-            .addOnSuccessListener { if (anunciar) publicarStatus("Descoberta automática Nearby ativa") }
-            .addOnFailureListener { descobrindo = false; publicarStatus("Falha na descoberta: ${it.message ?: it.javaClass.simpleName}") }
+        client.startDiscovery(SERVICE_ID, descoberta(sessao, busca), discovery)
+            .addOnFailureListener { erro ->
+                if (!ativo || sessao != geracao || busca != geracaoBusca) return@addOnFailureListener
+                descobrindo = false
+                if (jaAtivo(erro, ConnectionsStatusCodes.STATUS_ALREADY_DISCOVERING)) client.stopDiscovery()
+                if (janelaBuscaAberta) {
+                    publicarStatus("Falha na descoberta; tentando novamente")
+                    main.postDelayed(recuperarBusca, 2_000L)
+                }
+                Log.w(TAG, "Falha na descoberta: ${codigo(erro)}")
+            }
     }
 
-    /**
-     * AV2: define o ciclo de busca. O anúncio continua sempre ligado (os outros nos encontram) e os
-     * enlaces já estabelecidos não caem; só a procura por novos vizinhos liga e desliga.
-     * Chamar na thread principal.
-     */
+    private fun definirJanelaBusca(aberta: Boolean) {
+        main.removeCallbacks(alternarBusca)
+        Log.i(TAG, if (aberta) "Janela de busca aberta" else "Janela de busca pausada")
+        janelaBuscaAberta = aberta
+        if (aberta) {
+            inicioJanelaMs = SystemClock.elapsedRealtime()
+            iniciarDescoberta()
+        } else {
+            geracaoBusca++
+            main.removeCallbacks(recuperarBusca)
+            client.stopDiscovery()
+            descobrindo = false
+            vistos.clear()
+            falhasPorEndpoint.clear()
+            tarefasDeConexao.keys.filter { it !in tentativas }.forEach(::cancelarTarefa)
+            if (vizinhos.entries.removeAll { it.value.estado == EstadoVizinho.DESCOBERTO }) publicarVizinhos()
+        }
+        eventos.buscaPausada(!aberta)
+        if (buscaLigadaS < buscaCicloS) {
+            val segundos = if (aberta) buscaLigadaS else buscaCicloS - buscaLigadaS
+            main.postDelayed(alternarBusca, segundos * 1000L)
+        }
+    }
+
+    /** O perfil limita a procura por novos nós. Enlaces ativos e anúncio continuam durante a pausa. */
     fun definirBusca(ligadaS: Int, cicloS: Int) {
         require(ligadaS > 0 && cicloS > 0)
         if (ligadaS == buscaLigadaS && cicloS == buscaCicloS) return
-        buscaLigadaS = ligadaS; buscaCicloS = cicloS
-        main.removeCallbacks(alternarBusca)
+        buscaLigadaS = ligadaS
+        buscaCicloS = cicloS
         if (!ativo) return
-        iniciarDescoberta()
-        if (ligadaS < cicloS) main.postDelayed(alternarBusca, ligadaS * 1000L)
+        val excedeuJanela = SystemClock.elapsedRealtime() - inicioJanelaMs >= ligadaS * 1000L
+        if (janelaBuscaAberta && ligadaS < cicloS && excedeuJanela) definirJanelaBusca(false)
+        else if (!janelaBuscaAberta && ligadaS < cicloS) definirJanelaBusca(false)
+        else if (!janelaBuscaAberta || ligadaS >= cicloS) definirJanelaBusca(true)
+        else {
+            main.removeCallbacks(alternarBusca)
+            main.postDelayed(alternarBusca, (ligadaS * 1000L - (SystemClock.elapsedRealtime() - inicioJanelaMs)).coerceAtLeast(0))
+        }
     }
+
+    private fun atrasoInicial(endpoint: String): Long =
+        PoliticaReconexao.atrasoInicial(noLocal, vistos.getValue(endpoint).id)
+
+    private fun programarConexao(endpoint: String, atrasoMs: Long) {
+        if (!ativo || !janelaBuscaAberta || endpoint !in vistos ||
+            endpoint in tentativas || endpoint in conexoesAtivas || endpoint in tarefasDeConexao) return
+        agendar(endpoint, atrasoMs) {
+            val identidade = vistos[endpoint]
+            if (!ativo || !janelaBuscaAberta || identidade == null ||
+                endpoint in tentativas || endpoint in conexoesAtivas || conexoesAtivas.values.any { it.identidade.id == identidade.id }) return@agendar
+            val tentativa = iniciarTentativa(endpoint, identidade)
+            Log.i(TAG, "Solicitando conexão endpoint=$endpoint")
+            client.requestConnection(anuncioLocal, endpoint, conexoes(geracao, tentativa))
+                .addOnFailureListener { erro -> falharTentativa(endpoint, tentativa, "solicitar conexão", erro) }
+        }
+    }
+
+    private fun iniciarTentativa(endpoint: String, identidade: IdentidadeNo): Tentativa {
+        val tentativa = Tentativa(SystemClock.elapsedRealtime(), identidade)
+        tentativas[endpoint] = tentativa
+        atualizar(endpoint, identidade, EstadoVizinho.CONECTANDO)
+        agendar(endpoint, PoliticaReconexao.PRAZO_MS) {
+            if (tentativas[endpoint] !== tentativa) return@agendar
+            falharTentativa(endpoint, tentativa, "prazo de conexão")
+            client.disconnectFromEndpoint(endpoint)
+        }
+        return tentativa
+    }
+
+    private fun falharTentativa(endpoint: String, tentativa: Tentativa, operacao: String, erro: Exception? = null) {
+        if (tentativas[endpoint] !== tentativa) return
+        tentativas.remove(endpoint)
+        cancelarTarefa(endpoint)
+        val identidade = vistos[endpoint]
+        if (janelaBuscaAberta && identidade != null) {
+            atualizar(endpoint, identidade, EstadoVizinho.DESCOBERTO)
+            val falhas = ((falhasPorEndpoint[endpoint] ?: 0) + 1).coerceAtMost(4)
+            falhasPorEndpoint[endpoint] = falhas
+            programarConexao(endpoint, PoliticaReconexao.atrasoAposFalha(falhas, noLocal, identidade.id))
+        } else removerVizinho(endpoint)
+        Log.w(TAG, "Falha ao $operacao endpoint=$endpoint código=${codigo(erro)}")
+    }
+
+    private fun agendar(endpoint: String, atrasoMs: Long, acao: () -> Unit) {
+        cancelarTarefa(endpoint)
+        val tarefa = Runnable { tarefasDeConexao.remove(endpoint); acao() }
+        tarefasDeConexao[endpoint] = tarefa
+        main.postDelayed(tarefa, atrasoMs)
+    }
+
+    private fun cancelarTarefa(endpoint: String) {
+        tarefasDeConexao.remove(endpoint)?.let(main::removeCallbacks)
+    }
+
+    private fun naThreadPrincipal(acao: () -> Unit) {
+        if (Looper.myLooper() == main.looper) acao() else main.post { acao() }
+    }
+
+    private fun codigo(erro: Exception?): String =
+        (erro as? ApiException)?.statusCode?.toString() ?: erro?.javaClass?.simpleName ?: "sem retorno"
+
+    private fun jaAtivo(erro: Exception, status: Int) = (erro as? ApiException)?.statusCode == status
 
     /** AV2: quadro pequeno para UM vizinho direto, fora do roteamento por inundação (sincronia de relógio). */
     fun enviarDireto(endpointId: String, bytes: ByteArray) {
@@ -200,9 +356,15 @@ class NearbyTransport(
 
     fun atualizarNome(nome: String) {
         val estavaAtivo = ativo
-        close()
+        val janelaAnterior = janelaBuscaAberta
+        encerrar()
         anuncioLocal = AnuncioNo.codificar(noLocal, nome)
-        if (estavaAtivo) iniciar()
+        if (estavaAtivo) {
+            ativo = true
+            geracao++
+            iniciarAnuncio()
+            definirJanelaBusca(janelaAnterior)
+        }
     }
 
     fun enviar(mensagem: Mensagem, excetoEndpoint: String? = null): Int {
@@ -232,35 +394,55 @@ class NearbyTransport(
     fun quantidadeConectados(): Int = vizinhos.values.count { it.estado == EstadoVizinho.CONECTADO }
 
     override fun close() {
+        encerrar()
+        buscaLigadaS = 60
+        buscaCicloS = 60
+    }
+
+    private fun encerrar() {
         if (!ativo) return
         ativo = false
-        main.removeCallbacks(alternarBusca)
+        geracao++
+        geracaoBusca++
+        main.removeCallbacksAndMessages(null)
+        janelaBuscaAberta = false
         descobrindo = false
+        vistos.clear()
+        tarefasDeConexao.clear()
+        tentativas.clear()
+        falhasPorEndpoint.clear()
+        conexoesAtivas.clear()
         client.stopDiscovery()
         client.stopAdvertising()
         client.stopAllEndpoints()
         vizinhos.clear()
+        eventos.buscaPausada(false)
         publicarVizinhos()
     }
 
     private fun atualizar(endpointId: String, identidade: IdentidadeNo, estado: EstadoVizinho) {
         val qualidade = vizinhos[endpointId]?.qualidade ?: QualidadeEnlace.DESCONHECIDA
-        vizinhos[endpointId] = Vizinho(endpointId, identidade, estado, qualidade)
-        publicarVizinhos()
+        val novo = Vizinho(endpointId, identidade, estado, qualidade)
+        if (vizinhos.put(endpointId, novo) != novo) publicarVizinhos()
     }
 
-    private fun falha(endpointId: String, operacao: String, erro: Exception) {
-        val atual = vizinhos[endpointId]
-        if (atual != null) atualizar(endpointId, atual.identidade, EstadoVizinho.DESCOBERTO)
-        publicarStatus("Não foi possível $operacao: ${erro.message ?: erro.javaClass.simpleName}")
+    private fun removerVizinho(endpoint: String) {
+        if (vizinhos.remove(endpoint) != null) publicarVizinhos()
     }
 
-    private fun publicarStatus(texto: String) = main.post { if (ativo) eventos.status(texto) }
+    private fun publicarStatus(texto: String) {
+        val sessao = geracao
+        main.post { if (ativo && sessao == geracao) eventos.status(texto) }
+    }
     private fun publicarVizinhos() {
+        val sessao = geracao
         val copia = vizinhos.values.sortedWith(compareBy<Vizinho> { it.estado }.thenBy { it.identidade.nome }).toList()
-        main.post { eventos.vizinhosAlterados(copia) }
+        main.post { if (sessao == geracao) eventos.vizinhosAlterados(copia) }
     }
     private fun rotulo(endpointId: String) = vizinhos[endpointId]?.identidade?.rotulo ?: endpointId.take(8)
 
-    companion object { private const val SERVICE_ID = "com.example.rastro" }
+    companion object {
+        private const val SERVICE_ID = "com.example.rastro"
+        private const val TAG = "RastroNearby"
+    }
 }
