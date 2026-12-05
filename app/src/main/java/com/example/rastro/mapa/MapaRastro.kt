@@ -31,6 +31,7 @@ import org.maplibre.android.style.layers.*
 import org.maplibre.android.style.layers.PropertyFactory.*
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.*
+import kotlin.math.roundToInt
 
 class MapaRastro(private val activity: AppCompatActivity, host: FrameLayout, saved: Bundle?, private val status: (String) -> Unit) {
     private val view: MapView
@@ -204,8 +205,16 @@ class MapaRastro(private val activity: AppCompatActivity, host: FrameLayout, sav
     }
 
     private fun iconeVizinho(id: String, iniciais: String, indireto: Boolean): Bitmap {
-        val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
+        val metricas = activity.resources.displayMetrics
+        val ladoPx = (44f * metricas.density).roundToInt().coerceAtLeast(1)
+        // O MapLibre usa a densidade do bitmap para calcular o tamanho lógico do ícone.
+        val bitmap = Bitmap.createBitmap(ladoPx, ladoPx, Bitmap.Config.ARGB_8888).apply {
+            density = metricas.densityDpi
+        }
+        val canvas = Canvas(bitmap).apply {
+            val escala = ladoPx / 32f
+            scale(escala, escala)
+        }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         paint.color = Color.WHITE
         canvas.drawCircle(16f, 16f, 15f, paint)
