@@ -33,6 +33,7 @@ class NearbyTransport(
         fun vizinhosAlterados(vizinhos: List<Vizinho>)
         fun recebida(endpointId: String, mensagem: Mensagem)
         fun chatRecebido(endpointId: String, bytes: ByteArray) {}
+        fun posicaoRecebida(endpointId: String, bytes: ByteArray) {}
         /** AV2 (capacidade 9): quadro de sincronia de relógio vindo de um vizinho direto. */
         fun relogioRecebido(endpointId: String, bytes: ByteArray) {}
     }
@@ -62,6 +63,12 @@ class NearbyTransport(
     private val payloadCallback = object : PayloadCallback() {
         override fun onPayloadReceived(endpointId: String, payload: Payload) {
             val bytes = payload.asBytes() ?: return
+            if (QuadroPosicao.reconhece(bytes)) {
+                if (bytes.size <= QuadroPosicao.MAX_BYTES) main.post {
+                    if (ativo && vizinhos[endpointId]?.estado == EstadoVizinho.CONECTADO) eventos.posicaoRecebida(endpointId, bytes)
+                }
+                return
+            }
             if (com.example.rastro.av2.QuadroRelogio.reconhece(bytes)) {
                 main.post { if (ativo) eventos.relogioRecebido(endpointId, bytes) }
                 return

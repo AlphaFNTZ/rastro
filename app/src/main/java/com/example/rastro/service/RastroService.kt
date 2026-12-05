@@ -25,6 +25,11 @@ import com.example.rastro.MainActivity
 import com.example.rastro.R
 import com.example.rastro.av1.GravadorAquisicao
 import com.example.rastro.av1.ResumoAquisicao
+import com.example.rastro.network.AmostraMalha
+import com.example.rastro.network.PosicaoVizinho
+import com.example.rastro.network.PosicoesDiretas
+import com.example.rastro.network.PreferenciasPosicaoMalha
+import com.example.rastro.network.VALIDADE_POSICAO_MS
 import com.example.rastro.network.MeshRouter
 import com.example.rastro.network.Mensagem
 import com.example.rastro.network.NearbyTransport
@@ -61,7 +66,9 @@ data class EstadoRastro(
     val localizacaoStatus: String = "Localização ainda não iniciada",
     val limitePosicaoRecenteMs: Long = ConfiguracaoLocalizacao.LIMITE_RECENTE_PADRAO_MS,
     val ultimoSos: SosRecebido? = null,
-    val aquisicao: ResumoAquisicao = ResumoAquisicao()
+    val aquisicao: ResumoAquisicao = ResumoAquisicao(),
+    val posicoesVizinhos: List<PosicaoVizinho> = emptyList(),
+    val compartilhamentoPosicaoAtivo: Boolean = false
 ) {
     val quantidadeConectados: Int get() = vizinhos.count { it.estado == EstadoVizinho.CONECTADO }
 }
@@ -105,6 +112,21 @@ class RastroService : Service(), NearbyTransport.Eventos {
     private lateinit var noLocal: String
     private lateinit var nomeLocal: String
     private lateinit var transporte: NearbyTransport
+    private lateinit var preferenciasPosicao: PreferenciasPosicaoMalha
+    private lateinit var posicoesDiretas: PosicoesDiretas
+    private val expirarPosicoes = object : Runnable {
+        override fun run() {
+            if (!estado.ativo) return
+            atualizarPosicoesVizinhos()
+            main.postDelayed(this, 1_000L)
+        }
+    }
+    private val observarCompartilhamento = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        if (estado.ativo) {
+            if (!podeCompartilharPosicao()) posicoesDiretas.retirar()
+            publicar(estado)
+        }
+    }
     private lateinit var router: MeshRouter
     private lateinit var imu: ImuSensorSource
     private val observadores = LinkedHashSet<Observador>()
@@ -112,6 +134,7 @@ class RastroService : Service(), NearbyTransport.Eventos {
     private var consumidor: ScheduledExecutorService? = null
     private var gnssAtivo = false
     private var ultimoProvedor: String? = null
+    private var ultimaLeituraComPermissaoPrecisa = false
     private var destruindo = false
     private var anunciosPresencaAtivos = false
 
@@ -123,6 +146,8 @@ class RastroService : Service(), NearbyTransport.Eventos {
             chat.tick()
             expirarRotas()
             atualizarIdadePosicao()
+            posicoesDiretas.renegociar()
+            atualizarCompartilhamento()
             main.postDelayed(this, INTERVALO_PRESENCA_MS)
             av2.medidorPresenca.registrar(t0, SystemClock.elapsedRealtimeNanos())
         }
@@ -148,6 +173,7 @@ class RastroService : Service(), NearbyTransport.Eventos {
             if (leitura != null && leitura.tempoMonotonicoMs <= agora &&
                 leitura.tempoMonotonicoMs >= (estado.posicaoLocal?.tempoMonotonicoMs ?: 0)) {
                 ultimoProvedor = location.provider
+                ultimaLeituraComPermissaoPrecisa = precisaPermitida()
                 publicar(estado.copy(posicaoLocal = leitura,
                     estadoLocalizacao = leitura.estado(agora, estado.limitePosicaoRecenteMs, gnssAtivo),
                     localizacaoStatus = if (precisaPermitida()) "Localização precisa autorizada" else "Localização aproximada"))
@@ -191,6 +217,9 @@ class RastroService : Service(), NearbyTransport.Eventos {
             ?: ConfiguracaoLocalizacao.LIMITE_RECENTE_PADRAO_MS)
         imu = ImuSensorSource(this, buffer, av2.medidorImu)
         transporte = NearbyTransport(this, noLocal, nomeLocal, this)
+        posicoesDiretas = PosicoesDiretas(noLocal, transporte::enviarDireto)
+        preferenciasPosicao = PreferenciasPosicaoMalha(this)
+        preferenciasPosicao.observar(observarCompartilhamento)
         router = MeshRouter(noLocal, transporte::enviar, ::entregarLocalmente, capacidadeHistorico = 2048, nomeLocal = { nomeLocal },
             duplicada = { vindoDe, mensagem -> av2.aoSos(mensagem, noDoEnlace(vindoDe)) })
         registrar("Nó ${noLocal.take(8)} preparado para Nearby P2P_CLUSTER")
@@ -389,12 +418,41 @@ class RastroService : Service(), NearbyTransport.Eventos {
             .map { com.example.rastro.av2.Av2Runtime.VizinhoRef(it.endpointId, it.identidade.id, it.identidade.nome) })
         val idsDiretos = vizinhos.filter { it.estado == EstadoVizinho.CONECTADO }.map { it.identidade.id }.toSet()
         rotasIndiretas.entries.removeAll { (id, rota) -> id in idsDiretos || rota.via.id !in idsDiretos }
-        publicar(estado.copy(vizinhos = vizinhos,
+        posicoesDiretas.atualizarVizinhos(if (estado.ativo) vizinhos else emptyList())
+        publicar(estado.copy(vizinhos = vizinhos, posicoesVizinhos = posicoesDiretas.posicoes(SystemClock.elapsedRealtime()),
             rotasIndiretas = rotasIndiretas.values.sortedBy { it.identidade.nome }, status = when {
             conectados > 0 -> "Malha ativa com $conectados conectado(s)"
             vizinhos.isNotEmpty() -> "${vizinhos.size} aparelho(s) encontrado(s); conectando"
             else -> "Procurando aparelhos próximos"
         }))
+    }
+
+    private fun podeCompartilharPosicao(): Boolean =
+        preferenciasPosicao.avisoVisto && preferenciasPosicao.compartilhar && localizacaoPermitida()
+
+    private fun atualizarCompartilhamento() {
+        val leitura = estado.posicaoLocal
+        val agora = SystemClock.elapsedRealtime()
+        if (!podeCompartilharPosicao() || estado.estadoLocalizacao != EstadoLocalizacao.RECENTE ||
+            leitura == null || ultimaLeituraComPermissaoPrecisa && !precisaPermitida() ||
+            leitura.idade(agora) >= VALIDADE_POSICAO_MS) {
+            posicoesDiretas.retirar()
+            return
+        }
+        val posicao = leitura.posicao
+        posicoesDiretas.publicar(leitura.tempoMonotonicoMs,
+            AmostraMalha(posicao.latitude, posicao.longitude, posicao.precisaoMetros, leitura.idade(agora)))
+    }
+
+    private fun atualizarPosicoesVizinhos() {
+        val posicoes = posicoesDiretas.posicoes(SystemClock.elapsedRealtime())
+        if (estado.posicoesVizinhos != posicoes) publicar(estado.copy(posicoesVizinhos = posicoes))
+    }
+
+    override fun posicaoRecebida(endpointId: String, bytes: ByteArray) {
+        if (!estado.ativo) return
+        posicoesDiretas.receber(endpointId, bytes, SystemClock.elapsedRealtime())
+        atualizarPosicoesVizinhos()
     }
 
     override fun chatRecebido(endpointId: String, bytes: ByteArray) = chat.receive(bytes, endpointId)
@@ -450,6 +508,7 @@ class RastroService : Service(), NearbyTransport.Eventos {
         if (anunciosPresencaAtivos) return
         anunciosPresencaAtivos = true
         main.post(anunciarPresenca)
+        main.post(expirarPosicoes)
     }
 
     private fun expirarRotas() {
@@ -469,12 +528,13 @@ class RastroService : Service(), NearbyTransport.Eventos {
         intervaloGnssMs = ConfiguracaoLocalizacao.INTERVALO_MS
         chat.detach()
         transporte.close()
+        posicoesDiretas.limpar()
         pendentes.clear()
         rotasIndiretas.clear()
         anunciosPresencaAtivos = false
         main.removeCallbacksAndMessages(null)
         registrar("Monitoramento encerrado")
-        publicar(estado.copy(ativo = false, vizinhos = emptyList(), rotasIndiretas = emptyList(), status = "Serviço parado", gnss = "Leitura GNSS parada",
+        publicar(estado.copy(ativo = false, posicoesVizinhos = emptyList(), vizinhos = emptyList(), rotasIndiretas = emptyList(), status = "Serviço parado", gnss = "Leitura GNSS parada",
             estadoLocalizacao = if (estado.posicaoLocal == null) EstadoLocalizacao.INDISPONIVEL else EstadoLocalizacao.ANTIGA,
             localizacaoStatus = "Aquisição parada; posição mantida apenas como histórica"))
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -483,6 +543,7 @@ class RastroService : Service(), NearbyTransport.Eventos {
 
     override fun onDestroy() {
         destruindo = true
+        preferenciasPosicao.pararObservar(observarCompartilhamento)
         anunciosPresencaAtivos = false
         imu.parar()
         consumidor?.shutdownNow()
@@ -496,7 +557,8 @@ class RastroService : Service(), NearbyTransport.Eventos {
     }
 
     private fun publicar(novo: EstadoRastro) {
-        estado = novo.copy(eventos = historico.eventos, aquisicao = gravador.resumo)
+        estado = novo.copy(eventos = historico.eventos, aquisicao = gravador.resumo,
+            compartilhamentoPosicaoAtivo = novo.ativo && podeCompartilharPosicao())
         observadores.toList().forEach { it.atualizado(estado) }
         atualizarNotificacao()
     }

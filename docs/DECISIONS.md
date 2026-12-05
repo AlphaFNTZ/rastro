@@ -592,3 +592,18 @@ pelos três integrantes antes do merge**; o campo "Decidido por" fica como propo
   posição e rumo numa só matriz (não linear no rumo).
 - **Consequências:** pode não melhorar; se não melhorar, entra como resultado e limitação.
 - **Decidido por:** proposta; confirmar pelos três integrantes
+
+
+### D-45 — Compartilhamento de posição para o mapa da malha
+
+- **Status:** etapa direta implementada. Extensão por intermediários em proposta.
+- **Decisão:** mostrar a última posição recente por UUID no mapa. A preferência
+  de compartilhamento começa ligada para vizinhos diretos, com aviso antes do
+  primeiro envio, controle persistente para desligar e expiração dos marcadores.
+- **Motivo:** permitir que participantes do Rastro se localizem usando o enlace
+  Nearby, inclusive sem acesso à internet.
+- **Consequências:** vizinhos diretos compatíveis podem receber as coordenadas
+  enquanto o Rastro está ativo. O fluxo é efêmero e separado do SOS e dos
+  portadores. A ampliação do público para rotas indiretas depende de uma decisão
+  de visibilidade antes da implementação.
+- **Referência:** [Melhorias 04 — plano e critérios de aceite](../melhorias-aplicativo-04.md).

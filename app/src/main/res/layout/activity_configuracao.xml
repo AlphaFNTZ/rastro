@@ -123,6 +123,31 @@
             android:textSize="15sp"
             android:enabled="false"/>
       </com.google.android.material.card.MaterialCardView>
+      <com.google.android.material.card.MaterialCardView
+          style="@style/Rastro.SettingsCard"
+          android:layout_marginTop="5dp">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+          <com.google.android.material.materialswitch.MaterialSwitch
+              android:id="@+id/switch_posicao_malha"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:minHeight="58dp"
+              android:paddingHorizontal="16dp"
+              android:text="@string/posicao_malha_opcao"
+              android:textColor="?attr/colorOnSurface"
+              android:textSize="15sp"/>
+          <TextView
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:paddingHorizontal="16dp"
+              android:paddingBottom="12dp"
+              android:text="@string/posicao_malha_descricao"
+              android:textColor="?attr/colorOnSurfaceVariant"/>
+        </LinearLayout>
+      </com.google.android.material.card.MaterialCardView>
       <TextView
           style="@style/Rastro.Section"
           android:text="@string/section_mapa_offline"/>

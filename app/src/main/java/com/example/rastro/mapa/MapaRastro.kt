@@ -1,6 +1,17 @@
 package com.example.rastro.mapa
 
 import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.os.SystemClock
+import com.example.rastro.R
+import com.example.rastro.RastroDialogBuilder
+import com.example.rastro.network.PosicaoVizinho
+import com.example.rastro.network.VALIDADE_POSICAO_MS
+import org.maplibre.android.style.expressions.Expression.get
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -27,6 +38,9 @@ class MapaRastro(private val activity: AppCompatActivity, host: FrameLayout, sav
     private var estilo: Style? = null
     private var estado = EstadoRastro()
     private var raio: Double? = null
+    private var posicoesDesenhadas = emptyList<PosicaoVizinho>()
+    private val iconesVizinhos = mutableSetOf<String>()
+    private var detalhesVizinho: androidx.appcompat.app.AlertDialog? = null
     private var cameraEscolhida = saved?.getBoolean("rastro-camera") ?: false
     private var destruido = false
     private val acoesPendentes = mutableListOf<() -> Unit>()
@@ -53,6 +67,26 @@ class MapaRastro(private val activity: AppCompatActivity, host: FrameLayout, sav
             m.uiSettings.setLogoMargins(16, 0, 0, margem)
             m.addOnCameraMoveStartedListener { motivo -> if (motivo == 1) cameraEscolhida = true }
             m.addOnCameraIdleListener { informarCobertura() }
+            m.addOnMapClickListener { coordenada ->
+                val ponto = m.projection.toScreenLocation(coordenada)
+                val agora = SystemClock.elapsedRealtime()
+                val selecionados = m.queryRenderedFeatures(ponto, "rastro-vizinho-marcador")
+                    .mapNotNull { it.getStringProperty("no") }.toSet()
+                val vizinhos = estado.posicoesVizinhos.filter {
+                    it.identidade.id in selecionados && it.idadeMs(agora) < VALIDADE_POSICAO_MS
+                }
+                when (vizinhos.size) {
+                    0 -> false
+                    1 -> { mostrarVizinho(vizinhos.single()); true }
+                    else -> {
+                        detalhesVizinho = RastroDialogBuilder(activity)
+                            .setItems(vizinhos.map { it.identidade.rotulo }.toTypedArray()) { _, escolha ->
+                                mostrarVizinho(vizinhos[escolha])
+                            }.show()
+                        true
+                    }
+                }
+            }
             if (saved == null) m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(-14.2, -51.9), 3.0))
             // O estilo vazio garante marcadores mesmo se nunca houve internet neste aparelho.
             // Não iniciar outro setStyle dentro do callback anterior: o SDK ainda
@@ -93,6 +127,8 @@ class MapaRastro(private val activity: AppCompatActivity, host: FrameLayout, sav
     }
     private fun instalar(style: Style) {
         estilo = style
+        iconesVizinhos.clear()
+        posicoesDesenhadas = emptyList()
         // A referência usa cartografia escura nos dois temas. Apenas os controles
         // e superfícies acompanham o DayNight; os dados e o cache continuam iguais.
         style.layers.forEach { layer ->
@@ -108,6 +144,10 @@ class MapaRastro(private val activity: AppCompatActivity, host: FrameLayout, sav
                 is SymbolLayer -> layer.setProperties(textColor("#CED8E3"), textHaloColor("#182438"), textHaloWidth(1f))
             }
         }
+        style.addSource(GeoJsonSource("rastro-vizinhos", FeatureCollection.fromFeatures(emptyList())))
+        style.addLayer(SymbolLayer("rastro-vizinho-marcador", "rastro-vizinhos").withProperties(
+            iconImage(get("icone")), iconAllowOverlap(true), iconIgnorePlacement(true)
+        ))
         for ((id, color) in listOf("local" to primary, "sos" to error)) {
             style.addSource(GeoJsonSource("$id-ponto", FeatureCollection.fromFeatures(emptyList())))
             style.addSource(GeoJsonSource("$id-precisao", FeatureCollection.fromFeatures(emptyList())))
@@ -136,8 +176,62 @@ class MapaRastro(private val activity: AppCompatActivity, host: FrameLayout, sav
         s.getLayerAs<CircleLayer>("local-marcador")?.setProperties(circleOpacity(if (estado.estadoLocalizacao == EstadoLocalizacao.RECENTE) 1f else 0.45f))
         s.getSourceAs<GeoJsonSource>("alcance")?.setGeoJson(FeatureCollection.fromFeatures(listOfNotNull(
             remoto?.let { p -> raio?.let { circulo(p, it) } })))
+        desenharVizinhos(s)
         if (!cameraEscolhida && local != null) centralizar(local)
     }
+    private fun desenharVizinhos(style: Style) {
+        val agora = SystemClock.elapsedRealtime()
+        val vizinhos = estado.posicoesVizinhos.filter { it.idadeMs(agora) < VALIDADE_POSICAO_MS }
+        if (vizinhos == posicoesDesenhadas) return
+        val imagensAtivas = mutableSetOf<String>()
+        val pontos = vizinhos.map { vizinho ->
+            val identidade = vizinho.identidade
+            val iniciais = identidade.nome.split(' ').mapNotNull { palavra ->
+                palavra.firstOrNull(Char::isLetterOrDigit)?.uppercaseChar()
+            }.take(2).joinToString("").ifEmpty { identidade.id.take(2).uppercase() }
+            val imagem = "vizinho-${identidade.id}-$iniciais"
+            imagensAtivas.add(imagem)
+            if (iconesVizinhos.add(imagem)) style.addImage(imagem, iconeVizinho(identidade.id, iniciais))
+            Feature.fromGeometry(Point.fromLngLat(vizinho.longitude, vizinho.latitude), null, identidade.id).apply {
+                addStringProperty("no", identidade.id)
+                addStringProperty("icone", imagem)
+            }
+        }
+        style.getSourceAs<GeoJsonSource>("rastro-vizinhos")?.setGeoJson(FeatureCollection.fromFeatures(pontos))
+        for (imagem in iconesVizinhos - imagensAtivas) style.removeImage(imagem)
+        iconesVizinhos.retainAll(imagensAtivas)
+        posicoesDesenhadas = vizinhos
+    }
+
+    private fun iconeVizinho(id: String, iniciais: String): Bitmap {
+        val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.color = Color.WHITE
+        canvas.drawCircle(16f, 16f, 15f, paint)
+        val cores = listOf("#005C83", "#006452", "#542E91", "#824620", "#822656", "#42581F", "#324BA3")
+        paint.color = Color.parseColor(cores[Math.floorMod(id.hashCode(), cores.size)])
+        canvas.drawCircle(16f, 16f, 13f, paint)
+        paint.color = Color.WHITE
+        paint.typeface = Typeface.DEFAULT_BOLD
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = 11f
+        canvas.drawText(iniciais, 16f, 16f - (paint.ascent() + paint.descent()) / 2, paint)
+        return bitmap
+    }
+
+    private fun mostrarVizinho(vizinho: PosicaoVizinho) {
+        val atual = estado.posicoesVizinhos.firstOrNull { it.identidade.id == vizinho.identidade.id } ?: return
+        val idade = atual.idadeMs(SystemClock.elapsedRealtime())
+        if (idade >= VALIDADE_POSICAO_MS) return
+        val mensagem = buildString {
+            append(activity.getString(R.string.posicao_malha_detalhes, idade / 1000))
+            atual.precisaoMetros?.let { append("\n"); append(activity.getString(R.string.posicao_malha_precisao, it)) }
+        }
+        detalhesVizinho = RastroDialogBuilder(activity).setTitle(atual.identidade.rotulo)
+            .setMessage(mensagem).setPositiveButton(android.R.string.ok, null).show()
+    }
+
     private fun circulo(p: LocalizacaoSos, metros: Double): Feature = Feature.fromGeometry(Polygon.fromLngLats(listOf(
         GeometriaMapa.circulo(p.latitude, p.longitude, metros).map { (lat, lon) -> Point.fromLngLat(lon, lat) })))
     private fun centralizar(p: LocalizacaoSos) {
@@ -160,5 +254,5 @@ class MapaRastro(private val activity: AppCompatActivity, host: FrameLayout, sav
     fun onStop() = view.onStop()
     fun onLowMemory() = view.onLowMemory()
     fun salvar(out: Bundle) { view.onSaveInstanceState(out); out.putBoolean("rastro-camera", cameraEscolhida) }
-    fun destruir() { destruido = true; handler.removeCallbacksAndMessages(null); view.onDestroy() }
+    fun destruir() { destruido = true; detalhesVizinho?.dismiss(); handler.removeCallbacksAndMessages(null); view.onDestroy() }
 }

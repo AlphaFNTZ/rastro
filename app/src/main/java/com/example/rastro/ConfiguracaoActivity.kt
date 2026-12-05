@@ -57,6 +57,13 @@ class ConfiguracaoActivity : TelaRastroActivity() {
         MapLibre.getInstance(applicationContext)
         offline = MapasOffline.obter(this)
         preferencias = PreferenciasMapa(this)
+        val preferenciasPosicao = com.example.rastro.network.PreferenciasPosicaoMalha(this)
+        findViewById<MaterialSwitch>(R.id.switch_posicao_malha).apply {
+            isChecked = preferenciasPosicao.compartilhar
+            setOnCheckedChangeListener { _, checked ->
+                if (checked) preferenciasPosicao.aceitarAviso(true) else preferenciasPosicao.compartilhar = false
+            }
+        }
         botao(R.id.btn_voltar) { finish() }
         botao(R.id.card_nome_usuario) {
             val input = EditText(this).apply { setSingleLine(true); setText(estadoAtual.nomeLocal); setSelection(text.length) }

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="posicao_malha_opcao">Compartilhar minha posição na malha</string>
+    <string name="posicao_malha_descricao">Vizinhos conectados diretamente podem ver sua posição recente enquanto o Rastro está ativo.</string>
+    <string name="posicao_malha_aviso">O compartilhamento vem ligado. Enquanto o Rastro estiver ativo e tiver sua localização, aparelhos conectados diretamente poderão ver sua posição. Você pode desligar em Configurações.</string>
+    <string name="posicao_malha_continuar">Continuar com compartilhamento</string>
+    <string name="posicao_malha_sem_compartilhar">Usar sem compartilhar</string>
+    <string name="posicao_malha_status">Posição compartilhada com vizinhos diretos</string>
+    <string name="posicao_malha_detalhes">Conectado diretamente · atualizado há %1$d s</string>
+    <string name="posicao_malha_precisao">Precisão horizontal: %1$.0f m</string>
+</resources>

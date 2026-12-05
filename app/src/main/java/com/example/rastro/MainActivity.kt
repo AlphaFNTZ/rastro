@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.example.rastro.mapa.ControlesMapa
+import com.example.rastro.network.PreferenciasPosicaoMalha
 import com.example.rastro.service.EstadoRastro
 import com.example.rastro.service.RastroService
 
@@ -29,6 +30,8 @@ class MainActivity : TelaRastroActivity() {
     private var bussolaLigada = false
     private var resumida = false
     private var pediuSegundoPlano = false
+    private val preferenciasPosicao by lazy { PreferenciasPosicaoMalha(this) }
+    private var avisoPosicao: androidx.appcompat.app.AlertDialog? = null
     private val permissaoSegundoPlano = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val permissoes = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (permissoesObrigatorias().all(::permitida)) { iniciarRastro(); pedirSegundoPlanoSeFaltar() }
@@ -80,9 +83,7 @@ class MainActivity : TelaRastroActivity() {
         NavegacaoInferior.configurar(this, AbaNavegacao.entries[paginas.currentItem])
         findViewById<View>(R.id.btn_configuracao).setOnClickListener { startActivity(Intent(this, ConfiguracaoActivity::class.java)) }
         findViewById<View>(R.id.btn_ativar_rastro).setOnClickListener {
-            val faltantes = (permissoesObrigatorias() + listOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION) +
-                if (Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList()).distinct().filterNot(::permitida)
-            if (faltantes.isEmpty()) { iniciarRastro(); pedirSegundoPlanoSeFaltar() } else permissoes.launch(faltantes.toTypedArray())
+            avisarPosicaoSeNecessario(::solicitarAtivacao)
         }
         findViewById<View>(R.id.btn_desativar_rastro).setOnClickListener { servico?.pararRastro() }
         findViewById<View>(R.id.btn_enviar_sos).setOnClickListener { servico?.enviarSos() }
@@ -123,9 +124,10 @@ class MainActivity : TelaRastroActivity() {
     override fun onStop() { controlesMapa.pararObservarOffline(); controlesMapa.mapa.onStop(); super.onStop() }
     override fun onLowMemory() { super.onLowMemory(); controlesMapa.mapa.onLowMemory() }
     override fun onSaveInstanceState(out: Bundle) { controlesMapa.mapa.salvar(out); out.putInt(EXTRA_ABA, paginas.currentItem); out.putString(EXTRA_MAPA, acaoPendente); super.onSaveInstanceState(out) }
-    override fun onDestroy() { controlesMapa.destruir(); super.onDestroy() }
+    override fun onDestroy() { avisoPosicao?.dismiss(); controlesMapa.destruir(); super.onDestroy() }
 
     override fun renderizar(estado: EstadoRastro) {
+        if (estado.ativo && estado === estadoAtual) avisarPosicaoSeNecessario()
         dispositivos.renderizar(estado)
         historico.renderizar(estado)
         findViewById<TextView>(R.id.texto_boas_vindas).text = if (estado.nomeLocal.isBlank()) getString(R.string.greeting_initial) else getString(R.string.greeting_format, estado.nomeLocal)
@@ -134,7 +136,8 @@ class MainActivity : TelaRastroActivity() {
         findViewById<View>(R.id.btn_enviar_sos).isEnabled = estado.ativo && estado.quantidadeConectados > 0
         findViewById<TextView>(R.id.status).text = if (estado.ativo) {
             estado.status + "\n" + estado.aquisicao.linhaCurta(android.os.SystemClock.elapsedRealtime()) +
-                if (estado.sos != "Nenhum SOS enviado") "\n${estado.sos}" else ""
+                (if (estado.compartilhamentoPosicaoAtivo) "\n" + getString(R.string.posicao_malha_status) else "") +
+                (if (estado.sos != "Nenhum SOS enviado") "\n${estado.sos}" else "")
         } else getString(R.string.status_idle)
         findViewById<View>(R.id.fab_minha_localizacao).isEnabled = estado.posicaoLocal != null
         findViewById<View>(R.id.fab_ver_sos).isEnabled = estado.ultimoSos?.mensagem?.localizacao != null
@@ -182,6 +185,23 @@ class MainActivity : TelaRastroActivity() {
             .setPositiveButton("Continuar") { _, _ -> permissaoSegundoPlano.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) }
             .setNegativeButton("Agora não", null).show()
     }
+    private fun solicitarAtivacao() {
+        val faltantes = (permissoesObrigatorias() + listOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION) +
+            if (Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList()).distinct().filterNot(::permitida)
+        if (faltantes.isEmpty()) { iniciarRastro(); pedirSegundoPlanoSeFaltar() } else permissoes.launch(faltantes.toTypedArray())
+    }
+
+    private fun avisarPosicaoSeNecessario(depois: () -> Unit = {}) {
+        if (preferenciasPosicao.avisoVisto || !preferenciasPosicao.compartilhar) { depois(); return }
+        if (avisoPosicao?.isShowing == true) return
+        avisoPosicao = RastroDialogBuilder(this)
+            .setTitle(R.string.posicao_malha_opcao)
+            .setMessage(R.string.posicao_malha_aviso)
+            .setPositiveButton(R.string.posicao_malha_continuar) { _, _ -> preferenciasPosicao.aceitarAviso(true); depois() }
+            .setNegativeButton(R.string.posicao_malha_sem_compartilhar) { _, _ -> preferenciasPosicao.aceitarAviso(false); depois() }
+            .show()
+    }
+
     private fun iniciarRastro() = ContextCompat.startForegroundService(this, Intent(this, RastroService::class.java).setAction(RastroService.ACTION_START))
     private fun permitida(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
     private fun permissoesObrigatorias(): List<String> = buildList {

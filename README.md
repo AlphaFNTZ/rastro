@@ -134,3 +134,12 @@ Parte 2. A implementação preserva o envelope privado e o transporte Nearby.
 Consulte [uso, limites, testes e validações pendentes](docs/MELHORIAS_03_IMPLEMENTACAO.md).
 A troca controlada nos emuladores valida o protocolo e a persistência; o ensaio de
 rádio em aparelhos físicos continua necessário.
+
+
+## Dispositivos da malha no mapa — Melhorias 04
+
+O mapa principal mostra marcadores individuais para vizinhos diretos que
+compartilham uma posição recente. O compartilhamento vem ativado por padrão,
+com aviso antes do primeiro envio e opção para desligar em Configurações.
+O suporte a aparelhos alcançáveis por intermediários é a próxima etapa.
+Consulte o [plano de implementação e validação](melhorias-aplicativo-04.md).
