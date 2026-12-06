@@ -57,9 +57,14 @@ class GeradorEvidenciasAv2(private val dados: File, private val saida: File) {
         var algum = false
         aparelhos().forEach { a ->
             val f = arquivos(a, "tarefas_"); if (f.isEmpty()) return@forEach
+            // Só as janelas controladas de 60 s do painel ("Medir 60 s", sem carga e com carga). A tabela
+            // "normal" cobre a sessão inteira, com a tela apagada e o aparelho suspendendo: com a grade de
+            // liberação antiga, cada suspensão virava atraso (relatório, seção 7).
+            val linhas = f.flatMap { TarefasCsv.ler(it.readText()) }.filter { it.carga != "normal" }
+            if (linhas.isEmpty()) return@forEach
             algum = true
             gravar("cap6_tarefas_${a.name}.md", cabecalho("Capacidade 6 — tarefas, tempo de resposta e escalonabilidade (${a.name})", f) +
-                AnalisesAv2.tarefas(f.flatMap { TarefasCsv.ler(it.readText()) }, a.name))
+                AnalisesAv2.tarefas(linhas, a.name))
             registrar("Cap. 6 — tabela de tarefas (${a.name})", "cap6_tarefas_${a.name}.md")
         }
         if (!algum) registrar("Cap. 6 — tabela de tarefas", "pendente: tarefas_*.csv")
@@ -92,11 +97,19 @@ class GeradorEvidenciasAv2(private val dados: File, private val saida: File) {
         val md = StringBuilder(); val fontes = ArrayList<File>()
         aparelhos().forEach { a ->
             val vivo = arquivos(a, "decisoes_"); val cego = arquivos(a, "ensaio_cego_decisoes_")
-            if (vivo.isEmpty() && cego.isEmpty()) return@forEach
+            // Uma tabela por sessão ao vivo: uma sessão de antes de uma correção não se mistura com as de depois.
+            val sessoes = vivo.map { it to AnalisesAv2.lerDecisoesMarcadas(it.readText()) }.filter { it.second.isNotEmpty() }
+            if (sessoes.isEmpty() && cego.isEmpty()) return@forEach
             fontes += vivo + cego
             md.appendLine("## ${a.name}").appendLine()
             if (cego.isNotEmpty()) md.append(AnalisesAv2.agente(cego.flatMap { AnalisesAv2.lerDecisoesMarcadas(it.readText()) }, "ensaio cego, ${a.name}", comCatalogo = false)).appendLine()
-            if (vivo.isNotEmpty()) md.appendLine("### Operação ao vivo").appendLine().append(AnalisesAv2.agente(vivo.flatMap { AnalisesAv2.lerDecisoesMarcadas(it.readText()) }, "ao vivo, ${a.name}", comCatalogo = false)).appendLine()
+            if (sessoes.isNotEmpty()) md.appendLine("### Operação ao vivo").appendLine()
+            sessoes.forEach { (arq, linhas) ->
+                val sessao = Regex("""(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})""").find(arq.name)?.destructured
+                    ?.let { (ano, mes, dia, h, mi) -> "$dia/$mes/$ano $h:$mi" } ?: arq.name
+                md.appendLine("#### Sessão de $sessao").appendLine()
+                    .append(AnalisesAv2.agente(linhas, "ao vivo, ${a.name}, sessão de $sessao", comCatalogo = false)).appendLine()
+            }
         }
         if (fontes.isEmpty()) { registrar("Cap. 8 — agente, saída inválida, recuo e abstenção", "pendente: decisoes_*.csv / ensaio_cego_decisoes_*.csv"); return }
         gravar("cap8_agente.md", cabecalho("Capacidade 8 — agente, catálogo, saída inválida, recuo e abstenção", fontes) + AnalisesAv2.catalogo() + md)

@@ -321,8 +321,12 @@ object AnalisesAv2 {
                 "latência p95 ${r(reg.latenciaP95Ms, 0)} ms × ${r(mod.latenciaP95Ms, 0)} ms. " +
                 "Critério fixado em 19/11/2026, antes da coleta (D-37): o modelo agrega se a eficiência for ao menos 5% maior que a das regras " +
                 "SEM perder mais de 5 pontos percentuais de contatos aproveitados. " +
-                (if (Validacao.modeloAgrega(reg, mod)) "**Por esse critério, nestes dados o modelo agregou**, ao custo de ${r(mod.latenciaP95Ms / max(reg.latenciaP95Ms, 0.01), 0)} vezes a latência p95."
-                 else "**Por esse critério, nestes dados o modelo não agregou**, e custou ${r(mod.latenciaP95Ms / max(reg.latenciaP95Ms, 0.01), 0)} vezes a latência p95."))
+                // As regras decidem em microssegundos: abaixo de 1 ms, a razão entre as latências não diz nada.
+                (if (reg.latenciaP95Ms < 1.0) "a latência p95 de ${r(mod.latenciaP95Ms, 0)} ms, contra menos de 1 ms das regras"
+                 else "${r(mod.latenciaP95Ms / reg.latenciaP95Ms, 0)} vezes a latência p95").let { custo ->
+                    if (Validacao.modeloAgrega(reg, mod)) "**Por esse critério, nestes dados o modelo agregou**, ao custo de $custo."
+                    else "**Por esse critério, nestes dados o modelo não agregou**, e custou $custo."
+                })
         } else appendLine("Sem o motor com modelo neste ensaio: a comparação fica entre as regras e a busca contínua (teto do nível Bom no item 8, seção 6.7 do roteiro).")
     }
 
