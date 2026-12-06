@@ -110,6 +110,20 @@ class MedidorTarefa(val nome: String, val periodoMs: Double, val prazoMs: Double
 }
 
 /** Registro das tarefas periódicas do nó. A lista de tarefas é fixa depois da partida: memória constante. */
+/**
+ * Grade de liberação de uma tarefa de taxa fixa, no relógio do próprio executor: o
+ * `ScheduledThreadPoolExecutor` agenda pelo `System.nanoTime()`, que para quando o aparelho suspende.
+ * A k-ésima ativação foi liberada em base + k·T. Contar a liberação com um relógio que anda durante a
+ * suspensão (`SystemClock.elapsedRealtimeNanos()`) somava um atraso falso a cada suspensão, que nunca
+ * mais saía (relatório da AV2, seção 7).
+ */
+class GradeTaxaFixa(private val baseNs: Long, private val periodoNs: Long) {
+    private var k = 0L
+
+    /** Liberação nominal da próxima ativação: chame uma vez por ativação, na thread da tarefa. */
+    @Synchronized fun proxima(): Long = baseNs + (k++) * periodoNs
+}
+
 class Perfilador {
     private val tarefas = LinkedHashMap<String, MedidorTarefa>()
     @Synchronized fun tarefa(nome: String, periodoMs: Double, prazoMs: Double = periodoMs): MedidorTarefa =

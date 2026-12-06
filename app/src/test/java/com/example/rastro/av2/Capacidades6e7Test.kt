@@ -117,6 +117,31 @@ class PerfiladorTest {
         assertEquals(50L, lido.resumo.ativacoes); assertEquals(0.3, lido.resumo.cMediaMs, 1e-4)
         assertEquals(0.4, lido.resumo.respostaMaxMs, 1e-4)
     }
+
+    @Test fun `grade de taxa fixa - suspensao do aparelho nao vira atraso`() {
+        // Relógio do executor (para na suspensão): cada ativação começa 2 ms depois da liberação e dura 3 ms.
+        val t = 1_000_000_000L
+        val grade = GradeTaxaFixa(5 * t, t)
+        val m = MedidorTarefa("registro-1hz", 1000.0, 1000.0)
+        repeat(100) { k -> val inicio = 5 * t + k * t + 2_000_000L; m.registrar(inicio, inicio + 3_000_000L, grade.proxima()) }
+        val r = m.resumo()
+        assertEquals(0L, r.prazosPerdidos)
+        assertTrue(r.respostaMaxMs < 6.0)
+    }
+
+    @Test fun `grade antiga - liberacao num relogio que conta a suspensao acumula atraso falso`() {
+        // O defeito da coleta de 28/11 a 05/12: início e fim num relógio que anda na suspensão, liberação
+        // contada por ativação. Uma suspensão de 30 s no meio faz todas as ativações seguintes "perderem" o prazo.
+        val t = 1_000_000_000L
+        val m = MedidorTarefa("registro-1hz", 1000.0, 1000.0)
+        var suspenso = 0L
+        repeat(100) { k ->
+            if (k == 50) suspenso = 30 * t
+            val inicio = k * t + 2_000_000L + suspenso
+            m.registrar(inicio, inicio + 3_000_000L, k * t)
+        }
+        assertEquals(50L, m.resumo().prazosPerdidos)
+    }
 }
 
 class AprendizadoTest {
