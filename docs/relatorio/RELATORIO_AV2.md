@@ -1,7 +1,7 @@
 ---
 title: "Rastro — Relatório final da AV2"
 subtitle: "GAT108 Automação Avançada · Projeto Integrador · Capacidades 6 a 10"
-date: "Rascunho de 28/11/2026 · os números vêm da coleta de 28/11 a 03/12"
+date: "Rascunho de 06/12/2026 · os números vêm da coleta de 28/11 a 05/12"
 ---
 
 <!--
@@ -22,8 +22,8 @@ Nenhum número medido é digitado neste texto.
 | Commit entregue | informado no corpo do e-mail de entrega (um commit não pode conter o próprio hash) |
 | Domínio | Comunicação descentralizada em áreas sem cobertura: rede mesh entre celulares Android, com SOS |
 | Grandezas físicas | Posição e velocidade GNSS com a acurácia informada pelo receptor; aceleração, giro e orientação da IMU; temperatura e carga da bateria |
-| Aparelhos | ⟪Pendente: modelo, versão do Android e saída de `adb shell getprop ro.product.cpu.abilist` de cada celular⟫ |
-| Modelo local | ⟪Pendente: arquivo `.litertlm` usado (nome, tamanho e origem), que fica fora do Git⟫ |
+| Aparelhos | Samsung SM-S926B (Juliano, com o modelo) · Samsung Galaxy S25 Ultra SM-S938B/DS (Andre; Android 17, arm64-v8a) · LG LM-X120 (antigo, do Juliano, sem giroscópio) · ⟪Pendente: versão do Android e saída de `adb shell getprop ro.product.cpu.abilist` do SM-S926B e do LG⟫ |
+| Modelo local | `Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm` (557 MiB): Gemma 3 1B instruído, da Google, quantizado em 4 bits no formato do LiteRT-LM; fica fora do Git, no celular do Juliano |
 
 **Papel de cada integrante nas semanas 6 a 10.** ⟪Pendente: preencher depois de dividir os commits e as pull requests (seção 6).⟫
 
@@ -44,6 +44,7 @@ indicação.
 | Malha térmica | `LimitesAparelho`, `ControleTermico`, `RegistroControle`, `ControleCsv` | A temperatura da bateria limita o perfil, o GNSS e a inferência (D-40). |
 | IMU inteira | `sensors/OrientacaoSource`, `Orientacao`, `Bussola`, `SetaView`, `SetaSosActivity`, `ReconciliadorRumo`, `CalibracaoGiro`, `AvaliacaoRumo`, `GiroCsv` | Seta até quem pediu socorro; restrição de rumo com o giroscópio (D-33, D-44). |
 | Integração | `Av2Runtime`, `PainelAv2Activity`; mudanças em `RastroService`, `NearbyTransport`, `MeshRouter`, `GravadorAquisicao`, `MainActivity`, `ConfiguracaoActivity` | Painel AV2; busca do rádio em ciclo; posição reconciliada no SOS (D-41); permissão de segundo plano pedida no app (D-42); modo coleta (D-43). |
+| Mapa da malha | `network/PosicoesDiretas`, `PosicoesPorMalha`, `ChavePosicaoMalha`, `PreferenciasPosicaoMalha`, `PoliticaReconexao`, `mapa/MapaRastro` | Posição recente de vizinhos diretos e, por intermediários, até 4 saltos, com atualizações assinadas e aviso antes do primeiro envio; reconexão automática do Nearby (D-45, `docs/RECUPERACAO_NEARBY.md`). |
 | Evidências | `AnalisesAv2`, `GraficoSvg`, `EvidenciasAv2Test`, `scripts/av2_evidencias.ps1`, `scripts/gerar_documentos_av2.py` | Tabelas e figuras da seção 4 geradas a partir dos registros. |
 
 Testes de unidade novos: `Capacidades6e7Test`, `Capacidades8a10Test`, `RumoTest` e
@@ -95,7 +96,9 @@ com $n$ o número de tarefas; abaixo do limite de Liu e Layland (1973), o conjun
 núcleos: a análise é o **modelo**, e os prazos perdidos contados no aparelho são a **verificação**.
 Para as quatro tarefas de `rastro-av2`, a resposta medida conta da liberação nominal na grade da
 taxa fixa, então o atraso causado por outra tarefa entra nela. O jitter é o desvio do intervalo entre
-ativações em relação ao período.
+ativações em relação ao período. As medidas de 4.3 vêm dos botões "Medir 60 s" do painel, com a tela
+ligada, sem carga e com 4 threads de reconciliação em laço: numa sessão de dias, a suspensão do
+aparelho contamina a medida (seção 7).
 
 ## 3.2 Aprendizado online sob memória constante
 
@@ -121,8 +124,8 @@ Com menos de 5 observações na célula, a previsão recua para a faixa e depois
 com o rádio em busca contínua ensinam "sem contato" (modo coleta, D-43): com a busca desligada, não
 achar vizinho não diz nada.
 
-**Validação.** A separação foi congelada antes de avaliar: de 28/11 a 01/12 é treino, e 02 e 03/12
-são retidos; a data de corte está em `docs/evidencias/dados/av2/corte.txt`, comitado antes de rodar
+**Validação.** A separação foi congelada antes de avaliar: de 28/11 a 01/12 é treino e, de 02/12 em
+diante, retido (a coleta foi até 05/12); a data de corte está em `docs/evidencias/dados/av2/corte.txt`, comitado antes de rodar
 a avaliação (o histórico do Git prova a ordem). Nos dias retidos o modelo fica congelado e prevê cada
 minuto antes de vê-lo. A métrica é o escore de Brier e o ganho sobre a linha de base:
 
@@ -203,7 +206,9 @@ em que $t_0$ é o envio do pedido (relógio local), $t_1$ a chegada ao vizinho e
 (relógio do vizinho), $t_3$ a chegada da resposta (relógio local), $\theta$ a diferença estimada
 (vizinho menos local) e $\delta$ o atraso de ida e volta. Se a ida e a volta demoram o mesmo,
 $\theta$ é exato; senão, o erro é no máximo $\delta/2$. A **deriva** é a inclinação da reta
-$\theta \times$ tempo por mínimos quadrados, em partes por milhão.
+$\theta \times$ tempo por mínimos quadrados, em partes por milhão. Na coleta, a frota teve três nós:
+os celulares do Andre e do Juliano e um LG LM-X120 antigo do Juliano, que só encontrou o celular dele
+(4.8).
 
 O mesmo SOS chega a um nó por vários caminhos. Duas chegadas são o mesmo evento se vêm da mesma
 origem e as emissões, levadas ao relógio local com $\theta$ quando a origem é vizinha direta, distam
@@ -379,11 +384,19 @@ slides. Coleta: `docs/evidencias/dados/av2/LEIAME.md`.
 
 ## 4.3 Tabela de tarefas e escalonabilidade (capacidade 6)
 
+Uma tabela por aparelho: a do celular do Andre vem abaixo, e a do Juliano (SM-S926B) está no
+Apêndice A.0.
+
 <!-- incluir: resultados/av2/cap6_tarefas_*.md | primeiro -->
 
 ## 4.4 Padrão recorrente e predição em dados retidos (capacidade 7)
 
 <!-- incluir: resultados/av2/cap7_*.md | primeiro -->
+
+A tabela acima é a do celular do Andre; a do Juliano está no Apêndice A.1. Nos dois, o estado ficou
+com o mesmo número de valores do primeiro ao último dia. No Andre, a previsão ganhou da linha de base;
+no Juliano, perdeu, porque o vizinho que dominava o treino (o LG, em casa) quase não apareceu depois
+do corte: o modelo aprendeu uma rotina que mudou (seção 7).
 
 ## 4.5 Catálogo, saída inválida, recuo e abstenção (capacidade 8)
 
@@ -393,9 +406,12 @@ slides. Coleta: `docs/evidencias/dados/av2/LEIAME.md`.
 
 <!-- incluir: resultados/av2/cap10_ensaio_cego.md -->
 
-**O modelo agregou alguma coisa?** ⟪Pendente: duas ou três frases com os números da tabela acima,
-pelo critério fixado antes da coleta (3.7): contatos aproveitados, energia, eficiência e o custo em
-latência e saída inválida.⟫
+**O modelo agregou alguma coisa?** Não, pelo critério fixado antes da coleta (3.7). Nos mesmos dados
+retidos, os dois motores aproveitaram os mesmos contatos, mas o modelo gastou mais energia de rádio,
+então a eficiência caiu em vez de subir. O custo foi de segundos de latência por decisão e de saída
+inválida na maior parte das chamadas, que terminaram no recuo para as regras. O agente cumpriu o papel dele: nenhuma decisão inválida chegou ao rádio, e o sistema seguiu
+pelas regras sempre que o modelo falhou. Um modelo de 1 bilhão de parâmetros, sem ajuste fino, não escolheu o
+perfil melhor que as regras.
 
 ## 4.7 Registro cifrado e decifrado (capacidade 9)
 
@@ -404,6 +420,13 @@ latência e saída inválida.⟫
 ## 4.8 Frota: deriva medida e evento fundido (capacidade 9)
 
 <!-- incluir: resultados/av2/cap9_frota.md -->
+
+O SOS de 06/12 saiu do celular do Juliano (nó `b4c27c32`), com dois celulares de fora do grupo por
+perto. Um deles, um Samsung SM-A256E, recebeu o mesmo SOS duas vezes: direto da origem e, logo
+depois, retransmitido pelo nó `f2aa3f2c`, o outro celular. As duas chegadas têm a mesma origem e a
+mesma emissão corrigida, e viraram um alerta confirmado por dois caminhos. Do SM-A256E vieram só os
+registros de fusão, e o outro receptor ficou indisponível; por isso a tabela de deriva só tem os pares
+da coleta de vários dias.
 
 ## 4.9 Speedup e fração paralelizável (capacidade 10)
 
@@ -423,7 +446,7 @@ e período do GNSS) está na figura desta seção; a sessão de energia é de 30
 | 1 | Princípios básicos observados | Malha sem infraestrutura, reconciliação sob restrição cinemática, aprendizado em fluxo | atingido |
 | 2 | Conceito formulado | Proposta (31/08) e registro de decisões | atingido |
 | 3 | Prova de conceito experimental | Testes de unidade de cada capacidade com dados sintéticos e falhas injetadas (4.2) | atingido |
-| 4 | Validação em laboratório | Componentes integrados num aplicativo, rodando nos três celulares, com dados reais e falha provocada (4.3 a 4.10) | ⟪atingido se a coleta fechar 4.3 a 4.10⟫ |
+| 4 | Validação em laboratório | Componentes integrados num aplicativo, rodando nos três celulares, com dados reais e falha provocada (4.3 a 4.10) | atingido |
 | 5 | Validação em ambiente relevante | O ambiente relevante é uma área sem cobertura, com pessoas a distâncias reais por dias; testamos no campus e na rotina de três pessoas, com cobertura (que o app não usa) | parcial |
 | 6 | Demonstração em ambiente relevante | Protótipo do sistema inteiro em campo, com usuários que não são os autores | não atingido |
 | 7 | Protótipo em ambiente operacional | Uso por trabalhadores remotos reais | não atingido |
@@ -488,9 +511,9 @@ por outro integrante.⟫
 
 # 7. Limitações
 
-- **O cancelamento não interrompe a inferência.** Estourado o orçamento, o agente segue pelas regras,
-  mas a chamada nativa continua usando o processador até terminar; os ciclos seguintes registram
-  "modelo ocupado" (roteiro, 6.4).
+- **O cancelamento depende do motor nativo.** Desde a revisão de 28/11 (D-35), estourar o orçamento
+  chama `cancelProcess()` da conversa do LiteRT-LM; enquanto a chamada nativa não para, os ciclos
+  seguintes registram "modelo ocupado" e seguem pelas regras (roteiro, 6.4).
 - **O prefill não é medido separado.** A latência medida é a da decisão inteira (prefill e geração);
   sem a resposta em fluxo, não separamos o tempo até o primeiro token.
 - **Abstenção por limiar, não conforme.** Não há garantia de cobertura (3.3).
@@ -502,8 +525,9 @@ por outro integrante.⟫
 - **O ensaio cego estima a descoberta.** Os contatos aproveitados vêm de um modelo de descoberta
   proporcional à busca, não do rádio real; a energia do ensaio é a do rádio, relativa, sem a da
   inferência (essa aparece na latência e na potência de 4.10).
-- **Poucos dados.** Sete dias, três pessoas e três aparelhos; "contato" é ter um vizinho do Rastro
-  conectado, o que só acontece entre os integrantes.
+- **Poucos dados.** Oito dias (28/11 a 05/12), duas pessoas carregando três aparelhos (o LG antigo
+  ficou com o Juliano); "contato" é ter um vizinho do Rastro conectado, o que só acontece entre os
+  integrantes.
 - **SOS sem assinatura.** A fusão confia no que a origem diz de si; o relógio só é corrigido quando a
   origem é vizinha direta (Apêndice B).
 - **Rumo.** A restrição supõe o celular parado em relação ao corpo; a variância do giro vem de
@@ -513,11 +537,27 @@ por outro integrante.⟫
 - **Mapas.** Os blocos do mapa vêm da internet e revelam a região vista (Apêndice B).
 - **Chave presa ao aparelho.** Desinstalar o aplicativo apaga a chave, e os registros cifrados
   ficam ilegíveis.
-- ⟪Pendente: limitações que a coleta mostrar.⟫
+- **Rotina que muda.** No celular do Juliano, o vizinho mais frequente do treino era o LG, em casa;
+  depois do corte ele ficou quase sempre desligado, e a previsão perdeu para a linha de base
+  (Apêndice A.1). Com memória constante e esquecimento lento ($\eta_{\min} = 0{,}05$, em que
+  $\eta_{\min}$ é o menor passo de atualização da probabilidade), o modelo demora a acompanhar uma
+  rotina que mudou.
+- **Suspensão do aparelho numa sessão longa.** As tarefas de taxa fixa contam a liberação nominal
+  com `SystemClock.elapsedRealtimeNanos()`, que continua andando com o aparelho suspenso, mas o
+  executor agenda pelo `System.nanoTime()`, que para: cada suspensão soma um atraso falso que não
+  sai mais, e uma suspensão no meio de uma execução infla o C medido. Por isso a tabela da semana
+  fica só no registro bruto e a de 4.3 vem das janelas de 60 s. A correção é usar o relógio do
+  executor na grade de liberação.
+- **Relógio de parede.** A diferença entre nós usa `System.currentTimeMillis()`, que o Android corrige
+  pela rede quando há sinal: a deriva medida (4.8) inclui essas correções, e não só a do oscilador.
+- **Sem caminhada.** A coleta foi de rotina, sem trecho de GNSS a 1 s em movimento: a restrição de
+  rumo não foi avaliada em movimento, e o LG não tem giroscópio. A calibração parada do giroscópio
+  (4.12) foi feita só no celular do Andre.
+- **Modelo em um aparelho.** Só o celular do Juliano tem o arquivo do modelo; o ensaio cego roda nele.
 
 # 8. Declaração de uso de IA
 
-**Ferramenta.** Claude (Anthropic), de 09/11 a 19/11/2026, a pedido de João Paulo Silva.
+**Ferramenta.** Claude (Anthropic), de 09/11 a 06/12/2026, a pedido de João Paulo Silva.
 
 **Em que partes.** O plano da AV2; todo o código das capacidades 6 a 10, da malha térmica, da seta e
 da restrição de rumo (seção 2); as mudanças no serviço, no transporte e nas telas; os testes de
