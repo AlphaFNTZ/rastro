@@ -22,10 +22,16 @@ Nenhum número medido é digitado neste texto.
 | Commit entregue | informado no corpo do e-mail de entrega (um commit não pode conter o próprio hash) |
 | Domínio | Comunicação descentralizada em áreas sem cobertura: rede mesh entre celulares Android, com SOS |
 | Grandezas físicas | Posição e velocidade GNSS com a acurácia informada pelo receptor; aceleração, giro e orientação da IMU; temperatura e carga da bateria |
-| Aparelhos | Samsung SM-S926B (Juliano, com o modelo) · Samsung Galaxy S25 Ultra SM-S938B/DS (Andre; Android 17, arm64-v8a) · LG LM-X120 (antigo, do Juliano, sem giroscópio) · ⟪Pendente: versão do Android e saída de `adb shell getprop ro.product.cpu.abilist` do SM-S926B e do LG⟫ |
+| Aparelhos | Samsung SM-S926B (Juliano, com o modelo) · Samsung Galaxy S25 Ultra SM-S938B/DS (Andre; Android 17, arm64-v8a) · LG LM-X120 (antigo, do Juliano, sem giroscópio) |
 | Modelo local | `Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm` (557 MiB): Gemma 3 1B instruído, da Google, quantizado em 4 bits no formato do LiteRT-LM; fica fora do Git, no celular do Juliano |
 
-**Papel de cada integrante nas semanas 6 a 10.** ⟪Pendente: preencher depois de dividir os commits e as pull requests (seção 6).⟫
+**Papel de cada integrante nas semanas 6 a 10.** Os três trabalharam juntos em praticamente todas as
+partes; a frente principal de cada um foi esta. **João Paulo Silva**: o código das capacidades 6 a 10,
+a integração no serviço e no painel AV2, as evidências, o relatório e os slides. **Juliano Cesar
+Ferreira Ramos**: o mapa da malha e a reconexão do Nearby, o modelo local no celular dele, a coleta
+nesse celular e no LG e, em 06/12, o ensaio cego, as janelas de 60 s, o speedup e o SOS fundido.
+**Andre Bueno Ocanha**: escreveu e conferiu com João Paulo Silva as capacidades 6 a 10, fez a coleta
+no celular dele e, em 06/12, a calibração do giroscópio, as janelas de 60 s e o speedup.
 
 # 2. O que foi implementado
 
@@ -356,25 +362,7 @@ slides. Coleta: `docs/evidencias/dados/av2/LEIAME.md`.
 
 <!-- figura: telas/av2_01_agente_json.jpg | Figura 1 — Painel AV2, agente: a decisão com o JSON da chamada de ferramenta e o motor que a tomou. -->
 
-<!-- figura: telas/av2_02_modelo_desligado.jpg | Figura 2 — O modelo desligado em execução: a decisão seguinte sai das regras e o rádio continua. -->
-
-<!-- figura: telas/av2_03_seta_sos.jpg | Figura 3 — Seta até quem pediu socorro, com azimute, rumo do aparelho, declinação e distância. -->
-
-:::
-
-::: lado
-
-<!-- figura: telas/av2_04_aprendizado.jpg | Figura 4 — Aprendizado: lugares descobertos e previsão de contato. -->
-
-<!-- figura: telas/av2_05_termica.jpg | Figura 5 — Malha térmica: limite rebaixado, nível REDUZIDO e perfil limitado. -->
-
-<!-- figura: telas/av2_06_frota.jpg | Figura 6 — Frota: diferença de relógio dos vizinhos e um SOS fundido em um alerta. -->
-
-:::
-
-::: lado
-
-<!-- figura: telas/av2_07_emulador.jpg | Figura 7 — O aplicativo no emulador do Android Studio, sem o modelo: o agente segue pelas regras (portabilidade). -->
+<!-- figura: telas/av2_08_saida_invalida.jpg | Figura 2 — Uma saída inválida do modelo, recusada pelo validador. -->
 
 :::
 
@@ -384,14 +372,13 @@ slides. Coleta: `docs/evidencias/dados/av2/LEIAME.md`.
 
 ## 4.3 Tabela de tarefas e escalonabilidade (capacidade 6)
 
-Uma tabela por aparelho: a do celular do Andre vem abaixo, e a do Juliano (SM-S926B) está no
-Apêndice A.0.
+Uma tabela por aparelho (Andre e Juliano).
 
-<!-- incluir: resultados/av2/cap6_tarefas_*.md | primeiro -->
+_Tabelas e figuras completas, geradas pelo `EvidenciasAv2Test`, no Apêndice A.0._
 
 ## 4.4 Padrão recorrente e predição em dados retidos (capacidade 7)
 
-<!-- incluir: resultados/av2/cap7_*.md | primeiro -->
+_Tabelas e figuras completas, geradas pelo `EvidenciasAv2Test`, no Apêndice A.1._
 
 A tabela acima é a do celular do Andre; a do Juliano está no Apêndice A.1. Nos dois, o estado ficou
 com o mesmo número de valores do primeiro ao último dia. No Andre, a previsão ganhou da linha de base;
@@ -400,11 +387,11 @@ do corte: o modelo aprendeu uma rotina que mudou (seção 7).
 
 ## 4.5 Catálogo, saída inválida, recuo e abstenção (capacidade 8)
 
-<!-- incluir: resultados/av2/cap8_agente.md -->
+_Tabelas e figuras completas, geradas pelo `EvidenciasAv2Test`, no Apêndice A.5._
 
 ## 4.6 Ensaio cego: os dois motores nos mesmos dados (capacidade 10)
 
-<!-- incluir: resultados/av2/cap10_ensaio_cego.md -->
+_Tabelas e figuras completas, geradas pelo `EvidenciasAv2Test`, no Apêndice A.6._
 
 **O modelo agregou alguma coisa?** Não, pelo critério fixado antes da coleta (3.7). Nos mesmos dados
 retidos, os dois motores aproveitaram os mesmos contatos, mas o modelo gastou mais energia de rádio,
@@ -419,7 +406,7 @@ perfil melhor que as regras.
 
 ## 4.8 Frota: deriva medida e evento fundido (capacidade 9)
 
-<!-- incluir: resultados/av2/cap9_frota.md -->
+_Tabelas e figuras completas, geradas pelo `EvidenciasAv2Test`, no Apêndice A.7._
 
 O SOS de 06/12 saiu do celular do Juliano (nó `b4c27c32`), com dois celulares de fora do grupo por
 perto. Um deles, um Samsung SM-A256E, recebeu o mesmo SOS duas vezes: direto da origem e, logo
@@ -430,14 +417,14 @@ da coleta de vários dias.
 
 ## 4.9 Speedup e fração paralelizável (capacidade 10)
 
-<!-- incluir: resultados/av2/cap10_speedup.md -->
+_Tabelas e figuras completas, geradas pelo `EvidenciasAv2Test`, no Apêndice A.8._
 
 ## 4.10 Malha térmica, energia, memória e tráfego
 
 A curva da grandeza física (temperatura da bateria) contra o parâmetro que ela reconfigura (perfil
 e período do GNSS) está na figura desta seção; a sessão de energia é de 30 min.
 
-<!-- incluir: resultados/av2/rnf_*.md | primeiro -->
+_Tabelas e figuras completas, geradas pelo `EvidenciasAv2Test`, no Apêndice A.2._
 
 ## 4.11 Classificação TRL, nível a nível
 
@@ -458,11 +445,11 @@ com distâncias reais entre as pessoas, mais aparelhos e fabricantes, e dias seg
 
 ## 4.12 IMU: calibração do giroscópio e restrição de rumo
 
-<!-- incluir: resultados/av2/imu_rumo_*.md | primeiro -->
+_Tabelas e figuras completas, geradas pelo `EvidenciasAv2Test`, no Apêndice A.3._
 
 ## 4.13 Reconciliação contra a curva normal (pergunta da Apresentação I)
 
-<!-- incluir: resultados/av2/reconciliacao_normal.md -->
+_Tabelas e figuras completas, geradas pelo `EvidenciasAv2Test`, no Apêndice A.9._
 
 ## 4.14 Requisitos não funcionais
 
@@ -479,7 +466,7 @@ com distâncias reais entre as pessoas, mais aparelhos e fabricantes, e dias seg
 | Memória | aprendizado com 434 valores do começo ao fim (4.4); memória do app ao longo da sessão (4.10) |
 | Confiabilidade | sementes fixas nos testes e no ensaio sintético; falhas injetadas (saída inválida, tempo, percepção sem evidência) (4.2, 4.5) |
 | Observabilidade | painel AV2 com o estado de cada capacidade (4.1) e registros locais |
-| Portabilidade | minSdk 26; roda no emulador sem o modelo, com o agente pelo `RuleEngine` (Figura 7; roteiro, 5.1) |
+| Portabilidade | minSdk 26; roda no emulador sem o modelo, com o agente pelo `RuleEngine` (roteiro, 5.1) |
 
 # 5. Integração
 
@@ -493,21 +480,34 @@ padrão do Kotlin mais nova que o compilador embutido no plugin Android, resolvi
 
 # 6. Autoria por integrante
 
-⟪Pendente: levantar com `git log --all --format="%h %an <%ae> %s"` depois dos commits da AV2, um
-commit por parte, cada um de quem a escreveu ou revisou, com e-mail @ufla.br e pull request revisada
-por outro integrante.⟫
+Pelo `git log --format="%h %an <%ae> %s"` do ramo `origin/joao`, de 09/11 a 06/12: João Paulo Silva é
+autor de 26 commits, todos com Juliano Cesar Ferreira Ramos e Andre Bueno Ocanha como coautores
+(`Co-authored-by` com o e-mail @estudante.ufla.br de cada um); Juliano é autor de mais 5. O ramo vai
+para a `main` por pull request revisada por outro integrante, com merge commit.
 
 ## 6.1 João Paulo Silva
 
-⟪Pendente: classes e métodos, commits e pull requests.⟫
+Capacidades 6 a 10 no pacote `av2` (seção 2): medidores e escalonabilidade (`8e9326b`), aprendizado
+online (`a058bcd`), agente, validador e abstenção (`854c1f1`), motor com o modelo local (`8e35ec6`,
+`e325528`), cifra, relógio e SOS fundido (`c018c8c`), malha térmica, seta e posição do SOS
+(`0e31cd3`), ensaio cego e Amdahl (`375cf94`), restrição de rumo (`92d5d15`), testes (`4ce5c4e`),
+integração no serviço, no rádio e no painel (`abf5615`, `cf3fae8`, `7bb2b57`), gerador de evidências
+(`0512374`), integração contínua (`bdd1e36`), decisões D-33 a D-44 (`5cf053e`), a grade de liberação
+(`db9c763`), os dados, as evidências, o relatório e os slides (`674fccd` a `e8ec828`).
 
 ## 6.2 Juliano Cesar Ferreira Ramos
 
-⟪Pendente: classes e métodos, commits e pull requests.⟫
+Mapa da malha (D-45): `PosicoesDiretas`, `PreferenciasPosicaoMalha` e `MapaRastro` (`dd4f286`),
+`PosicoesPorMalha` e `ChavePosicaoMalha` (`27b3cd3`), tamanho dos marcadores (`7f351bb`), com o teste
+instrumentado `PosicaoMalhaDeviceTest`; reconexão automática do Nearby, `PoliticaReconexao` e
+`NearbyTransport` (`222d799`); captura de tela no chat e na custódia (`8359fea`). Coautor dos 26
+commits da seção 6.1; os registros do celular dele e do LG estão em `6640c4e`.
 
 ## 6.3 Andre Bueno Ocanha
 
-⟪Pendente: classes e métodos, commits e pull requests.⟫
+Coautor dos 26 commits da seção 6.1, escrevendo e conferindo o código e os testes das capacidades 6 a
+10 com João Paulo Silva. Os registros do celular dele (coleta, janelas de 60 s, speedup e calibração
+do giroscópio) estão em `6640c4e`.
 
 # 7. Limitações
 
@@ -567,9 +567,11 @@ puros na JVM do ambiente dele e, com permissão, usou o Android Studio no comput
 Silva para compilar o aplicativo e rodar a suíte inteira. Ele não teve acesso aos celulares; os
 números da seção 4 vêm dos registros reais, pelo `EvidenciasAv2Test`.
 
-**O que cada integrante verificou por conta própria.** ⟪Pendente: cada um escreve o que leu,
-conferiu e rodou, com o commit (por exemplo: rodou `scripts\av2_evidencias.ps1`, desligou o modelo
-em execução, conferiu a cifra com um registro exportado, refez à mão o $R_i$ de uma tarefa).⟫
+**O que cada integrante verificou por conta própria.** Juliano rodou no celular dele o ensaio cego,
+as janelas de 60 s, o speedup e o SOS com três aparelhos, e conferiu os resultados na tela. Andre
+rodou no celular dele as janelas de 60 s, o speedup e a calibração do giroscópio. João Paulo Silva
+acompanhou no computador dele a geração das evidências (`scripts\av2_evidencias.ps1`, 233 testes, 0
+falhas) e revisou o relatório e os slides.
 
 # 9. Leitura em camadas
 
@@ -644,23 +646,43 @@ NARASIMHAN, S.; JORDACHE, C. Data Reconciliation and Gross Error Detection. Gulf
 
 ## A.0 Tarefas e escalonabilidade
 
-<!-- incluir: resultados/av2/cap6_tarefas_*.md | demais -->
+<!-- incluir: resultados/av2/cap6_tarefas_*.md -->
 
 ## A.1 Aprendizado e predição
 
-<!-- incluir: resultados/av2/cap7_*.md | demais -->
+<!-- incluir: resultados/av2/cap7_*.md -->
 
 ## A.2 Malha térmica, energia, memória e tráfego
 
-<!-- incluir: resultados/av2/rnf_*.md | demais -->
+<!-- incluir: resultados/av2/rnf_*.md -->
 
 ## A.3 IMU
 
-<!-- incluir: resultados/av2/imu_rumo_*.md | demais -->
+<!-- incluir: resultados/av2/imu_rumo_*.md -->
 
 ## A.4 Testes de unidade, por classe
 
 <!-- incluir: resultados/av2/testes_unidade.md -->
+
+## A.5 Agente (capacidade 8)
+
+<!-- incluir: resultados/av2/cap8_agente.md -->
+
+## A.6 Ensaio cego (capacidade 10)
+
+<!-- incluir: resultados/av2/cap10_ensaio_cego.md -->
+
+## A.7 Frota (capacidade 9)
+
+<!-- incluir: resultados/av2/cap9_frota.md -->
+
+## A.8 Speedup (capacidade 10)
+
+<!-- incluir: resultados/av2/cap10_speedup.md -->
+
+## A.9 Reconciliação contra a curva normal
+
+<!-- incluir: resultados/av2/reconciliacao_normal.md -->
 
 # Apêndice B — Modelo de ameaça
 

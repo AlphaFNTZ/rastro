@@ -17,10 +17,21 @@ Professor Arthur,
 
 Segue a entrega da AV2 do grupo Rastro.
 
-Integrantes e o que cada um implementou nesta fase:
-- Juliano Cesar Ferreira Ramos — ⟪Pendente: partes, com os commits (seção 6 do relatório)⟫
-- Andre Bueno Ocanha — ⟪Pendente: partes, com os commits⟫
-- João Paulo Silva — ⟪Pendente: partes, com os commits⟫
+Integrantes e o que cada um implementou nesta fase (trabalhamos juntos em praticamente todas as partes;
+abaixo, a frente principal de cada um):
+- Juliano Cesar Ferreira Ramos — o mapa da malha, com a posição dos vizinhos diretos e por
+  intermediários (D-45), a reconexão automática do Nearby e a captura de tela no chat e na custódia
+  (autor de 5 commits); instalou e rodou o modelo local no celular dele, fez a coleta de 28/11 a 05/12
+  nesse celular e no LG antigo (o terceiro nó) e, em 06/12, o ensaio cego, as janelas de 60 s, o
+  speedup e o SOS fundido com três aparelhos; coautor de 26 commits.
+- Andre Bueno Ocanha — trabalhou com João Paulo Silva nas capacidades 6 a 10, escrevendo e conferindo
+  (coautor de 26 commits); fez a coleta de 28/11 a 05/12 no celular dele e, em 06/12, a calibração
+  parada do giroscópio, as janelas de 60 s e o speedup nesse aparelho.
+- João Paulo Silva — capacidades 6 a 10 no pacote av2: medidores e escalonabilidade, aprendizado
+  online, agente com validador e abstenção, motor com o modelo local, cifra AES-GCM, relógio entre nós
+  e SOS fundido, ensaio cego e Lei de Amdahl, malha térmica e restrição de rumo com o giroscópio;
+  integração no serviço e no painel AV2, integração contínua, decisões D-33 a D-44, evidências,
+  relatório e slides (autor de 26 commits, com Juliano e Andre como coautores).
 
 O detalhamento por classe, método e commit está nas seções 2 e 6 do relatório.
 
