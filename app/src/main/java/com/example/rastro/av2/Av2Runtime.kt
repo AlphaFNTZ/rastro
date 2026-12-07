@@ -72,7 +72,7 @@ class Av2Runtime(private val context: Context, private val ponte: Ponte) {
     private val medidorAprendizado = perfilador.tarefa("aprendizado", PERIODO_OBSERVACAO_MS.toDouble())
     private val medidorRelogio = perfilador.tarefa("relogio-frota", PERIODO_RELOGIO_MS.toDouble())
     /** Instante (relógio monotônico) em que o executor "rastro-av2" foi criado: origem da grade de liberações. */
-    @Volatile private var gradeNs = 0L
+    @Volatile private var grades: Map<MedidorTarefa, GradeTaxaFixa> = emptyMap()
 
     private val prefs = context.getSharedPreferences("rastro-av2", Context.MODE_PRIVATE)
     private val main = Handler(Looper.getMainLooper())
@@ -175,12 +175,17 @@ class Av2Runtime(private val context: Context, private val ponte: Ponte) {
             restaurarAprendizado()
             segundosMovimento = 0; segundosTotal = 0; radioContinuoNoIntervalo = true
             ativo = true
-            gradeNs = SystemClock.elapsedRealtimeNanos()
+            val g0 = System.nanoTime(); val ms = 1_000_000L
+            grades = mapOf(
+                medidorControle to GradeTaxaFixa(g0 + 2_000 * ms, PERIODO_CONTROLE_MS * ms),
+                medidorAgente to GradeTaxaFixa(g0 + 15_000 * ms, PERIODO_AGENTE_MS * ms),
+                medidorAprendizado to GradeTaxaFixa(g0 + PERIODO_OBSERVACAO_MS * ms, PERIODO_OBSERVACAO_MS * ms),
+                medidorRelogio to GradeTaxaFixa(g0 + 10_000 * ms, PERIODO_RELOGIO_MS * ms))
             periodica = Executors.newSingleThreadScheduledExecutor { Thread(it, "rastro-av2") }.also { e ->
-                e.scheduleAtFixedRate({ protegido(medidorControle, 2_000) { cicloControle() } }, 2_000, PERIODO_CONTROLE_MS, TimeUnit.MILLISECONDS)
-                e.scheduleAtFixedRate({ protegido(medidorAgente, 15_000) { cicloAgente() } }, 15_000, PERIODO_AGENTE_MS, TimeUnit.MILLISECONDS)
-                e.scheduleAtFixedRate({ protegido(medidorAprendizado, PERIODO_OBSERVACAO_MS) { cicloObservacao() } }, PERIODO_OBSERVACAO_MS, PERIODO_OBSERVACAO_MS, TimeUnit.MILLISECONDS)
-                e.scheduleAtFixedRate({ protegido(medidorRelogio, 10_000) { cicloRelogio() } }, 10_000, PERIODO_RELOGIO_MS, TimeUnit.MILLISECONDS)
+                e.scheduleAtFixedRate({ protegido(medidorControle) { cicloControle() } }, 2_000, PERIODO_CONTROLE_MS, TimeUnit.MILLISECONDS)
+                e.scheduleAtFixedRate({ protegido(medidorAgente) { cicloAgente() } }, 15_000, PERIODO_AGENTE_MS, TimeUnit.MILLISECONDS)
+                e.scheduleAtFixedRate({ protegido(medidorAprendizado) { cicloObservacao() } }, PERIODO_OBSERVACAO_MS, PERIODO_OBSERVACAO_MS, TimeUnit.MILLISECONDS)
+                e.scheduleAtFixedRate({ protegido(medidorRelogio) { cicloRelogio() } }, 10_000, PERIODO_RELOGIO_MS, TimeUnit.MILLISECONDS)
             }
         }
         orientacao.iniciar()
@@ -230,16 +235,15 @@ class Av2Runtime(private val context: Context, private val ponte: Ponte) {
     fun destruir() { parar(); agente.fechar(); ensaio.shutdownNow() }
 
     /**
-     * Executa um ciclo sem deixar exceção escapar e o mede. A liberação nominal fica na grade da taxa fixa
-     * (criação do executor + atraso inicial + k períodos): se outra tarefa da mesma thread atrasou o início,
-     * o atraso entra no tempo de resposta medido. Tolera 10% de adiantamento.
+     * Executa um ciclo sem deixar exceção escapar e o mede. A liberação nominal é a k-ésima da grade da
+     * taxa fixa (criação do executor + atraso inicial + k períodos), no relógio do próprio executor
+     * (System.nanoTime, que para na suspensão): se outra tarefa da mesma thread atrasou o início, o atraso
+     * entra no tempo de resposta medido; o tempo em que o aparelho ficou suspenso, não.
      */
-    private inline fun protegido(medidor: MedidorTarefa, atrasoInicialMs: Long, bloco: () -> Unit) {
-        val t0 = SystemClock.elapsedRealtimeNanos()
+    private inline fun protegido(medidor: MedidorTarefa, bloco: () -> Unit) {
+        val t0 = System.nanoTime()
         try { bloco() } catch (e: Throwable) { erro = "${e.javaClass.simpleName}: ${e.message}" }
-        val base = gradeNs + atrasoInicialMs * 1_000_000L; val t = (medidor.periodoMs * 1e6).toLong()
-        val k = maxOf(0L, (t0 - base + t / 10) / t)
-        medidor.registrar(t0, SystemClock.elapsedRealtimeNanos(), base + k * t)
+        medidor.registrar(t0, System.nanoTime(), grades[medidor]?.proxima() ?: t0)
     }
 
     // ---------------------------------------------------------------- eventos vindos do serviço

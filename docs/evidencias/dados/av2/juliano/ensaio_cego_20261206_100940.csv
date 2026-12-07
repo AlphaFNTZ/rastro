@@ -1,0 +1,4 @@
+# corte_utc_ms=1796180400000 treino=4848 retido=5444 maximo=120 aparelho=SM-S926B
+motor,decisoes,contatos_aproveitados,energia_relativa,taxa_abstencao,latencia_p95_ms,latencia_media_ms,taxa_invalida,recuos
+regras,120,0.1576,0.2458,0.0000,0.00,0.00,,0
+modelo:Gemma3-1B-IT_multi-prefill-seq_q4_ekv409,120,0.1576,0.2937,0.0833,3664.37,3256.75,0.6750,81

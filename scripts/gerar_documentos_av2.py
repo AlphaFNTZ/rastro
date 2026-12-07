@@ -32,9 +32,13 @@ RAIZ, DOCS, EVID, REL, APRES, FONTE = av1.RAIZ, av1.DOCS, av1.EVID, av1.REL, av1
 RES2 = EVID / "resultados" / "av2"
 
 # Quem apresenta cada bloco (aparece na capa) e cada slide (rodapé). Preencher quando o grupo decidir.
-APRESENTADORES = {"Fundamentação": "", "MVP ao vivo": "", "Resultados": ""}
+APRESENTADORES = {"Fundamentação": "João Paulo", "MVP ao vivo": "Juliano", "Resultados": "Andre"}
 APRESENTADOR_SLIDE = {}
-DATA_APRESENTACAO = "⟪07 ou 08/12/2026⟫"
+DATA_APRESENTACAO = "07/12/2026"
+# Nome de cada aparelho (pasta em dados/av2) e de cada nó da malha visto nos relogio_ (o LG trocou de identidade ao ser reinstalado em 04/12).
+# O SM-A256E e o nó f2aa3f2c são os dois receptores do SOS de 06/12, aparelhos de fora do grupo (sem nome de pessoa).
+APARELHOS = {"andre": "Andre", "juliano": "Juliano", "juliano-lm-x120": "LG", "samsung-sm-a256e": "SM-A256E"}
+NOS = {"b4c27c32": "Juliano", "5090eeef": "Andre", "11879377": "LG", "f2aa3f2c": "2º receptor"}
 
 
 def pendente(texto):
@@ -345,9 +349,26 @@ def gerar_slides():
     # ---------- dados das tabelas de resultados (nada digitado à mão) ----------
     cap6, cap7s, cap10e, cap10s = "\n".join(ler_glob("cap6_tarefas_*.md")), ler_glob("cap7_*.md"), ler("cap10_ensaio_cego.md"), ler("cap10_speedup.md")
     frota, normal, rnfs = ler("cap9_frota.md"), ler("reconciliacao_normal.md"), ler_glob("rnf_*.md")
-    conclusoes = re.findall(r"\*\*Carga: ([^*]+)\*\*.*?\*\*Conclusão: o conjunto (é escalonável|NÃO é escalonável)\*\*.*?"
-                            r"Prazos perdidos medidos: (\d+)", cap6 or "", flags=re.S)
-    bss = [achar(t, r"Brier skill score\): \*\*([^*]+)\*\*") for t in cap7s]
+    def aparelho_do_titulo(t):
+        m = re.search(r"^# .*\(([^()]+)\)\s*$", t or "", flags=re.M)
+        return APARELHOS.get(m.group(1), m.group(1)) if m else "?"
+    # Cap. 6: (aparelho, carga, U, conclusão, prazos perdidos) de cada janela de 60 s, um arquivo por aparelho.
+    conclusoes = []
+    for t in ler_glob("cap6_tarefas_*.md"):
+        for c, u, e, pp in re.findall(r"\*\*Carga: ([^*]+)\*\*.*?Utilização U = [^=]+= ([\d.]+);.*?"
+                                      r"\*\*Conclusão: o conjunto (é escalonável|NÃO é escalonável)\*\*.*?"
+                                      r"Prazos perdidos medidos: (\d+)", t, flags=re.S):
+            conclusoes.append((aparelho_do_titulo(t), c, u, e, pp))
+    # Cap. 10: f do ajuste de Amdahl de cada aparelho (linha "ajuste" da tabela).
+    fracoes = [(APARELHOS.get(m.group(1).split(" (")[0], m.group(1)), m.group(2))
+               for m in re.finditer(r"^\| ([^|]+?) \| ajuste \|.*?\*\*f = ([\d.]+)\*\*", cap10s or "", flags=re.M)]
+    # IMU: calibração parada do giroscópio (imu_rumo_<aparelho>.md).
+    calibracoes = []
+    for t in ler_glob("imu_rumo_*.md"):
+        m = re.search(r"\(([^/()]+)/giro_[^)]*\): (\d+) incrementos.*?Viés ([-\d.]+) °/h.*?σ₁ₛ = ([\d.]+)°", t, flags=re.S)
+        if m:
+            calibracoes.append((APARELHOS.get(m.group(1), m.group(1)), m.group(2), m.group(3), m.group(4)))
+    bss = [(aparelho_do_titulo(t), achar(t, r"Brier skill score\): \*\*([^*]+)\*\*")) for t in cap7s]
     motores = []
     for cab, linhas in tabelas(cap10e):
         if any("Contatos aproveitados" in c for c in cab):
@@ -356,6 +377,8 @@ def gerar_slides():
     veredito = achar(cap10e, r"\*\*Por esse critério, nestes dados o modelo (agregou|não agregou)\*\*")
     fracao = achar(cap10s, r"\*\*f = ([\d.]+)\*\*")
     fusao = re.findall(r"Depois da fusão:\*\* (\d+) chegada\(s\) viraram (\d+) alerta", frota or "")
+    # Caminhos (vias) do primeiro alerta fundido: tabela "| Alerta | Chegadas | SOS distintos | Vias |".
+    vias_fusao = achar(frota, r"\| Alerta \| Chegadas \| SOS distintos \| Vias \|\n\|[-|]+\|\n\| \d+ \| \d+ \| \d+ \| (\d+) \|")
     derivas = []
     for cab, linhas in tabelas(frota):
         if "Deriva (ppm)" in cab:
@@ -371,7 +394,20 @@ def gerar_slides():
         for l in linhas:
             if l and l[0].startswith("γ/m"):
                 gamma_m = l[-1]
-    transicoes = re.findall(r"Transições do nível térmico: (\d+)", "\n".join(rnfs))
+    transicoes = [(aparelho_do_titulo(t), achar(t, r"Transições do nível térmico: (\d+)")) for t in rnfs]
+    transicoes = sorted([x for x in transicoes if x[1] is not None], key=lambda x: -int(x[1]))
+    # Deriva por par de aparelhos (o primeiro valor de cada par, na ordem das pastas), com o nome de cada nó.
+    pares_deriva = []
+    for sec in re.split(r"^## ", frota or "", flags=re.M)[1:]:
+        dono = APARELHOS.get(sec.split("\n", 1)[0].strip(), sec.split("\n", 1)[0].strip())
+        for cab, linhas in tabelas(sec):
+            if "Deriva (ppm)" in cab:
+                j = cab.index("Deriva (ppm)")
+                for l in linhas:
+                    viz = NOS.get(l[0], l[0])
+                    par = frozenset((dono, viz))
+                    if len(l) > j and l[j] not in ("", "—") and par not in [q for q, _ in pares_deriva]:
+                        pares_deriva.append((par, f"{dono}–{viz} {l[j]}"))
 
     def br(v):
         return v.replace(".", ",") if isinstance(v, str) else v
@@ -534,7 +570,13 @@ def gerar_slides():
                                      [("α", {"negrito": True, "cor": VIOL_SUAVE}), ("  ângulo na tela; funciona parado", {"cor": "E4E6EE"})]], tam=12.5, espaco=4)
     texto(sl, 2.2, 11.9, 10.4, 0.8, "Restrição de rumo (giroscópio)", tam=15, negrito=True, cor=VIOL_SUAVE, espaco=0)
     imagem_formula(sl, r"\theta(k+1) - \theta(k) - \Delta\psi_k = 0", 2.2, 13.0, 1.3, nome="rumo", largura_max=10.4)
-    texto(sl, 2.2, 14.6, 10.4, 2.6, "θ: rumo do GNSS no fixo k; Δψ: giro do giroscópio entre os fixos; σ do giro de 10 min parado, comparado com a curva normal.",
+    if calibracoes:
+        a_c, n_c, v_c, s_c = calibracoes[0]
+        frase_cal = (f"Calibração parada ({a_c}, {n_c} incrementos de 1 s): viés {br(v_c).replace('-', '−')} °/h; "
+                     f"σ₁ₛ (desvio do giro em 1 s) = {br(s_c)}°, histograma ≈ curva normal.")
+    else:
+        frase_cal = "σ do giro de 10 min parado, comparado com a curva normal."
+    texto(sl, 2.2, 14.6, 10.4, 2.6, "θ: rumo do GNSS no fixo k; Δψ: giro do giroscópio entre os fixos. " + frase_cal,
           tam=12, cor="E4E6EE", espaco=0)
     # A matriz A de três fixos, desenhada célula a célula.
     texto(sl, 13.9, 4.0, 18.4, 1.3, [[("A: uma linha por restrição, uma coluna por medida. ", {"negrito": True}),
@@ -591,18 +633,26 @@ def gerar_slides():
     icone(sl, "tempo", 2.2, 4.5, 1.2, VIOL)
     texto(sl, 3.8, 4.5, 7.2, 1.2, "Escalonabilidade", tam=17, negrito=True, cor=BRANCO, ancora=MSO_ANCHOR.MIDDLE, espaco=0)
     if conclusoes:
-        linhas_c = [[(f"{c}: ", {"negrito": True, "cor": VIOL_SUAVE}), (f"{'escalonável' if e == 'é escalonável' else 'NÃO escalonável'}, {p} prazo(s) perdido(s)", {"cor": "E4E6EE"})]
-                    for c, e, p in conclusoes[:4]]
+        rotulo_carga = {"sem_carga": "sem carga", "carga_4_threads": "com carga"}
+        linhas_c, dono_ant = [], None
+        for a, c, u, e, pp in conclusoes[:4]:
+            if a != dono_ant:
+                linhas_c.append([(a, {"negrito": True, "cor": VIOL_SUAVE})]); dono_ant = a
+            linhas_c.append([(f"{rotulo_carga.get(c, c)}: ", {"negrito": True, "cor": BRANCO}),
+                             (f"U = {br(u)} · {pp} perdido(s)" + ("" if e == "é escalonável" else " · NÃO escalonável"), {"cor": "E4E6EE"})])
+        if all(x[3] == "é escalonável" for x in conclusoes[:4]):
+            linhas_c.append([("Todas escalonáveis: R ≤ D em cada tarefa.", {"negrito": True, "cor": BRANCO})])
     else:
         linhas_c = [[(P, {})]]
-    texto(sl, 2.2, 6.3, 8.6, 6.0, linhas_c, tam=14, espaco=6)
-    texto(sl, 2.2, 12.6, 8.6, 4.6, "Rᵢ calculado com o C máximo medido; os prazos perdidos são contados no aparelho, da liberação nominal ao fim.",
+    texto(sl, 2.2, 6.2, 8.6, 6.2, linhas_c, tam=13, espaco=3)
+    texto(sl, 2.2, 12.6, 8.6, 4.6, "Janelas de 60 s; com carga = 4 threads de reconciliação em laço. Rᵢ com o C máximo medido; "
+          "os prazos perdidos são contados no aparelho, da liberação nominal ao fim.",
           tam=12, cor=CINZA_CLARO, espaco=0)
     forma(sl, 11.9, 4.0, 8.6, 13.4, fill=TINTA2, raio_cm=0.4)
     icone(sl, "grafico", 12.5, 4.5, 1.2, VERDE_)
     texto(sl, 14.1, 4.5, 6.0, 1.2, "Predição", tam=17, negrito=True, cor=BRANCO, ancora=MSO_ANCHOR.MIDDLE, espaco=0)
     texto(sl, 12.5, 6.3, 7.5, 6.0, [[("BSS nos dias retidos", {"cor": CINZA_CLARO, "tam": 13})]] +
-          [[(br(b) or P, {"negrito": True, "tam": 30, "cor": BRANCO})] for b in (bss or [None])][:3], espaco=4)
+          ([[(f"{a}: ", {"tam": 18, "cor": CINZA_CLARO}), (br(b) or P, {"negrito": True, "tam": 28, "cor": BRANCO})] for a, b in bss][:3] or [[(P, {})]]), espaco=4)
     texto(sl, 12.5, 12.6, 7.5, 4.6, "Ganho sobre prever sempre a frequência do treino; separação congelada em corte.txt.", tam=12,
           cor=CINZA_CLARO, espaco=0)
     png = svg_para_png(RES2 / "reconciliacao_normal.svg", tmp / "normal.png")
@@ -645,13 +695,21 @@ def gerar_slides():
         sl.shapes.add_picture(str(png), cm(19.8), cm(4.3), cm(12.17))
     else:
         texto(sl, 20.1, 7.5, 11.5, 1.0, "speedup " + P, tam=15, espaco=0)
-    texto(sl, 19.8, 11.9, 12.2, 0.9, [[("Fração paralelizável: ", {"negrito": True}), (f"f = {br(fracao)}" if fracao else P, {"negrito": True, "cor": VIOL})]],
+    frase_f = (" · ".join(f"{a} {br(v)}" for a, v in fracoes) if fracoes else (f"f = {br(fracao)}" if fracao else P))
+    texto(sl, 19.8, 11.9, 12.2, 0.9, [[("Fração paralelizável f: ", {"negrito": True}), (frase_f, {"negrito": True, "cor": VIOL})]],
           tam=13.5, cor=TINTA, espaco=0)
     forma(sl, 1.6, 13.5, 30.67, 3.9, fill=TINTA2, raio_cm=0.4)
     icone(sl, "rede", 2.2, 14.1, 1.3, VIOL)
-    frase_fusao = (f"{fusao[0][0]} chegadas viraram {fusao[0][1]} alerta(s)" if fusao else P)
-    frase_deriva = (", ".join(br(d) for d in derivas[:3]) + " ppm" if derivas else P)
-    frase_term = (", ".join(transicoes[:2]) + " transição(ões) de nível" if transicoes else P)
+    if fusao:
+        n_cheg, n_al = fusao[0]
+        frase_fusao = (f"{n_cheg} chegada{'s' if n_cheg != '1' else ''}"
+                       + (f" por {vias_fusao} caminhos" if vias_fusao and vias_fusao != "1" else "")
+                       + f" viraram {n_al} alerta{'s' if n_al != '1' else ''}")
+    else:
+        frase_fusao = P
+    # Só os pares medidos por dias (o primeiro de cada par); os testes curtos ficam na tabela do relatório.
+    frase_deriva = ("; ".join(br(t) for _, t in pares_deriva[:2]) + " ppm" if pares_deriva else P)
+    frase_term = (" · ".join(f"{a} {n}" for a, n in transicoes[:3]) + " transições de nível" if transicoes else P)
     texto(sl, 4.0, 13.95, 27.8, 3.3, [[("Frota: ", {"negrito": True, "cor": VIOL_SUAVE}), (f"deriva {frase_deriva}; SOS: {frase_fusao}.", {"cor": BRANCO})],
                                        [("Malha térmica: ", {"negrito": True, "cor": VIOL_SUAVE}), (f"{frase_term}; ", {"cor": BRANCO}),
                                         ("TRL 4", {"negrito": True, "cor": BRANCO}), (" (5 parcial: falta área sem cobertura, com distâncias reais).", {"cor": CINZA_CLARO})]],
@@ -660,9 +718,9 @@ def gerar_slides():
     # ---------- 11 — limitações e camadas ----------
     sl = base("Limitações e o que o Rastro toma", "Resultados", 11, escuro=True)
     colunas = [("O que não funciona como gostaríamos", "pergunta", VERM, [
-                    "Cancelar não para a inferência: o laço segue pelas regras, a chamada nativa continua.",
+                    "Rotina que muda: no Juliano, o vizinho do treino sumiu depois do corte e a predição perdeu para a linha de base.",
+                    "Sessão longa: a suspensão do celular contamina C e R; a cap. 6 usa janelas de 60 s com a tela ligada.",
                     "Abstenção por limiar, sem garantia de cobertura.",
-                    "Speedup da reconciliação: o LiteRT-LM não expõe threads.",
                     "Android escalona por CFS: Rate Monotonic é o modelo, os prazos perdidos medidos são a prova.",
                     "SOS sem assinatura: a fusão confia na origem."]),
                ("Leitura em camadas", "camadas", VIOL, [

@@ -134,14 +134,13 @@ class GravadorAquisicao(
             resumo = ResumoAquisicao(gravando = true, inicioMonotonicoMs = SystemClock.elapsedRealtime(),
                 arquivoGnss = arqGnss.name, arquivoAquisicao = arqAq.name, diretorio = dir.absolutePath)
             periodica = Executors.newSingleThreadScheduledExecutor { Thread(it, "rastro-registro-1hz") }.also {
-                val inicioNs = SystemClock.elapsedRealtimeNanos() + PRIMEIRO_REGISTRO_MS * 1_000_000L
-                var k = 0L
+                // Liberação nominal da k-ésima ativação no relógio do executor (System.nanoTime, que para na
+                // suspensão): o tempo de resposta inclui o atraso para começar, mas não o tempo suspenso.
+                val grade = com.example.rastro.av2.GradeTaxaFixa(System.nanoTime() + PRIMEIRO_REGISTRO_MS * 1_000_000L, 1_000_000_000L)
                 it.scheduleAtFixedRate({
-                    val t0 = SystemClock.elapsedRealtimeNanos()
+                    val t0 = System.nanoTime()
                     escreverLinhaAquisicao()
-                    // Liberação nominal da k-ésima ativação: o tempo de resposta inclui o atraso para começar.
-                    medidorRegistro?.registrar(t0, SystemClock.elapsedRealtimeNanos(), inicioNs + k * 1_000_000_000L)
-                    k++
+                    medidorRegistro?.registrar(t0, System.nanoTime(), grade.proxima())
                 }, PRIMEIRO_REGISTRO_MS, 1_000, TimeUnit.MILLISECONDS)
             }
         }

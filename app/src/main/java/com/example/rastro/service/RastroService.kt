@@ -150,7 +150,7 @@ class RastroService : Service(), NearbyTransport.Eventos {
     private val anunciarPresenca = object : Runnable {
         override fun run() {
             if (!anunciosPresencaAtivos || !estado.ativo) return
-            val t0 = SystemClock.elapsedRealtimeNanos()
+            val t0 = System.nanoTime()
             router.originar(Mensagem.presenca(noLocal, nomeLocal))
             chat.tick()
             atualizarIdadePosicao()
@@ -158,15 +158,15 @@ class RastroService : Service(), NearbyTransport.Eventos {
             posicoesPorMalha.atualizarVizinhos(estado.vizinhos, posicoesDiretas.endpointsCompativeis())
             atualizarCompartilhamento()
             main.postDelayed(this, INTERVALO_PRESENCA_MS)
-            av2.medidorPresenca.registrar(t0, SystemClock.elapsedRealtimeNanos())
+            av2.medidorPresenca.registrar(t0, System.nanoTime())
         }
     }
 
     private val gpsListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
-            val t0 = SystemClock.elapsedRealtimeNanos()
+            val t0 = System.nanoTime()
             tratarFixo(location)
-            av2.medidorGnss.registrar(t0, SystemClock.elapsedRealtimeNanos())
+            av2.medidorGnss.registrar(t0, System.nanoTime())
         }
         override fun onProviderDisabled(provider: String) = this@RastroService.provedorDesligado(provider)
         override fun onProviderEnabled(provider: String) = this@RastroService.provedorLigado(provider)
@@ -328,16 +328,15 @@ class RastroService : Service(), NearbyTransport.Eventos {
         var primeiro = 0L
         var ultimo = 0L
         // D-22 resolvida na AV2: taxa FIXA (scheduleAtFixedRate), o período não se acumula com o tempo de execução.
-        val primeiraLiberacaoNs = SystemClock.elapsedRealtimeNanos() + 1_000_000_000L
-        var ativacao = 0L
+        // Liberação no relógio do executor (System.nanoTime, que para na suspensão; relatório da AV2, seção 7).
+        val grade = com.example.rastro.av2.GradeTaxaFixa(System.nanoTime() + 1_000_000_000L, 1_000_000_000L)
         consumidor = Executors.newSingleThreadScheduledExecutor { Thread(it, "rastro-consumidor-imu") }.also {
             it.scheduleAtFixedRate({
-                val t0 = SystemClock.elapsedRealtimeNanos()
+                val t0 = System.nanoTime()
                 val lote = buffer.drenar()
                 gravador.registrarImu(lote, buffer.descartadas)
                 av2.aoLoteImu(lote)
-                av2.medidorConsumidor.registrar(t0, SystemClock.elapsedRealtimeNanos(), primeiraLiberacaoNs + ativacao * 1_000_000_000L)
-                ativacao++
+                av2.medidorConsumidor.registrar(t0, System.nanoTime(), grade.proxima())
                 if (lote.isNotEmpty()) {
                     if (primeiro == 0L) primeiro = lote.first().timestampMonotonicoNs
                     ultimo = lote.last().timestampMonotonicoNs
